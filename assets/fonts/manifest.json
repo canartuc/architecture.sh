@@ -1,0 +1,65 @@
+[
+  {
+    "version": "3.5.1",
+    "source": "https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/JetBrainsMono.tar.xz",
+    "archive_sha256": "04d5e8f903693f9dd13e16f867e994834e681eb3c72c0d337a770dcda09010cf",
+    "fonts": {
+      "JetBrainsMonoNerdFont-Regular.ttf": "1c680e8cde9fcf8b88a5605ce8d1fb94dd3fb15841f7ca7bf4c55664855e5611",
+      "JetBrainsMonoNerdFont-Bold.ttf": "e490660ad75e0b152c93b1604c2ea1a4ea675f1b8a3fe0d005b1998568f99f1f"
+    }
+  },
+  {
+    "version": "3.5.1",
+    "source": "https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/FiraCode.tar.xz",
+    "archive_sha256": "68e3bd6164864b8b514605bc34e3a87ac401c8c48682fcce6478c70263340207",
+    "fonts": {
+      "FiraCodeNerdFont-Regular.ttf": "f70580120955ef2e898125684c6f730c234371ca68ea9fa7bb57e29a04b3bb64",
+      "FiraCodeNerdFont-Bold.ttf": "bbdae200b6cb48421d055a4a7e50ea4bbeb395a46008bc74f8307b1e8738de95"
+    }
+  },
+  {
+    "version": "3.5.1",
+    "source": "https://github.com/ryanoasis/nerd-fonts/releases/download/v3.5.1/CascadiaCode.tar.xz",
+    "archive_sha256": "ae598e9401e2846aa3ee364513715de0490b844a4b54f0768991f45f23aa8369",
+    "fonts": {
+      "CaskaydiaCoveNerdFont-Regular.ttf": "fae37ce4fdc965ba5d3caea122b856418dc5dec2e4e638a024c49d681ffce5e9",
+      "CaskaydiaCoveNerdFont-Bold.ttf": "ff3a0f796e22d851705bdc003253cfdbae5b9aea866f079e4010600d41dbd9d1"
+    }
+  },
+  {
+    "version": "2.304",
+    "source": "https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip",
+    "archive_sha256": "6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf",
+    "fonts": {
+      "JetBrainsMono-Regular.ttf": "a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f",
+      "JetBrainsMono-Bold.ttf": "5590990c82e097397517f275f430af4546e1c45cff408bde4255dad142479dcb"
+    }
+  },
+  {
+    "version": "6.2",
+    "source": "https://github.com/tonsky/FiraCode/releases/download/6.2/Fira_Code_v6.2.zip",
+    "archive_sha256": "0949915ba8eb24d89fd93d10a7ff623f42830d7c5ffc3ecbf960e4ecad3e3e79",
+    "fonts": {
+      "FiraCode-Regular.ttf": "5992ab9640e2df491b2f609467b1de60e8bc39b2c28db184342a0592d98f6117",
+      "FiraCode-Bold.ttf": "41f6554e845e2f5b70adad3950122334b866aac436793b7742ade600067701be"
+    }
+  },
+  {
+    "version": "2407.24",
+    "source": "https://github.com/microsoft/cascadia-code/releases/download/v2407.24/CascadiaCode-2407.24.zip",
+    "archive_sha256": "e67a68ee3386db63f48b9054bd196ea752bc6a4ebb4df35adce6733da50c8474",
+    "fonts": {
+      "CascadiaCode-Regular.ttf": "c33ef522cdfeff99907fb54f3e97152bb18bfb9b56ec2fef4d4ceec51c8974a4",
+      "CascadiaCode-Bold.ttf": "58197c5c3ba2967d4780b0ef8aee72d0cbbfa42885ddede9ec96fa7a1df5aead"
+    }
+  },
+  {
+    "version": "2.5.0",
+    "source": "https://github.com/IBM/plex/releases/download/%40ibm%2Fplex-mono%402.5.0/ibm-plex-mono.zip",
+    "archive_sha256": "6d23f01257663d8cc49a0d64c22ced630b79e0e2a0ac08a0da86e9a38bbc481c",
+    "fonts": {
+      "IBMPlexMono-Regular.ttf": "7c6fbddca4b700be918f5f6183d9bd4464fa427fe435f0b480d77fe2bb8c5a43",
+      "IBMPlexMono-Bold.ttf": "74e5eedcfa4596497d34e19023cabdabd3a8c852b903007a5654a59591a72ffb"
+    }
+  }
+]

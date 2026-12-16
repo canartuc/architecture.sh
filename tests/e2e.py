@@ -48,10 +48,15 @@ class Project:
             TERM="xterm-256color",
         )
         for k in list(self.env):
+            if k in {"ARCHSH_THEME", "ARCHSH_FONT"}:
+                del self.env[k]
             if k.startswith(
                 ("GIT_", "ANTHROPIC_", "OPENAI_", "CLAUDE_CODE_", "CODEX_")
             ):
                 del self.env[k]
+        # Fixture repositories must not depend on the developer's Git settings,
+        # such as commit signing, hooks or a template directory.
+        self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
         for name in ["claude", "codex"]:
             f = self.bin / name
             shutil.copyfile(root / "tests/fake_cli.py", f)

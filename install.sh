@@ -2,16 +2,16 @@
 # architecture.sh · per-user Apple Silicon installer
 set -eu
 umask 022
-version=0.1.0
-sha256=59c45a01eb5f826e73ff4f92a9ffd6b003c9e141e626063ec368b0b938eaa558
-prefix=${ARCHSH_PREFIX:-"$HOME/.local"}
+version=0.2.0
+sha256=15f103cc8df038e4b94bc529c47c75ab02bbe71b519ff48ed9979050b4d2befb
+prefix=${ARCHSH_PREFIX:-${HOME:+$HOME/.local}}
 archive=
 mode=install
 fail() { printf '%s\n' "archsh: $*" >&2; exit 1; }
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --prefix) [ "$#" -ge 2 ] || fail 'missing prefix'; prefix=$2; shift 2 ;;
-        --archive) [ "$#" -ge 2 ] || fail 'missing archive'; archive=$2; shift 2 ;;
+        --archive) [ "$#" -ge 2 ] && [ -n "$2" ] || fail 'missing archive'; archive=$2; shift 2 ;;
         --uninstall) mode=uninstall; shift ;;
         --help|-h) echo 'sh install.sh [--prefix DIR] [--archive FILE] [--uninstall]'; exit 0 ;;
         *) fail "unknown option $1" ;;
@@ -37,8 +37,12 @@ fi
 if [ "$mode" = uninstall ]; then
     [ -z "$archive" ] || fail 'choose either --archive or --uninstall'
     if [ -e "$dest" ] || [ -L "$dest" ]; then
-        [ ! -L "$dest" ] && [ ! -L "$dest/.archsh-install" ] && [ -f "$dest/.archsh-install" ] &&
-            [ "$(cat "$dest/.archsh-install")" = "$sha256" ] || fail "unrecognized build at $dest"
+        [ ! -L "$dest" ] && [ ! -L "$dest/.archsh-install" ] && [ -f "$dest/.archsh-install" ] || fail "unrecognized build at $dest"
+        # Any installed build of this version may be removed. A different
+        # build could otherwise be neither replaced nor uninstalled.
+        marker=$(cat "$dest/.archsh-install")
+        case "$marker" in *[!0-9a-f]*) fail "unrecognized build at $dest" ;; esac
+        [ "${#marker}" -eq 64 ] || fail "unrecognized build at $dest"
     fi
     if [ -L "$link" ] && [ "$(readlink "$link")" = "$dest/archsh" ]; then unlink "$link"; fi
     if [ -d "$dest" ] && [ ! -L "$dest" ] && [ -f "$dest/.archsh-install" ]; then
@@ -64,8 +68,20 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
 file="archsh-v$version-aarch64-apple-darwin.tar.gz"
+if [ -z "$archive" ]; then
+    here=$(dirname "$0")
+    for candidate in "$here/$file" "$here/dist/$file"; do
+        if [ -f "$candidate" ]; then
+            archive=$candidate
+            break
+        fi
+    done
+fi
 if [ -n "$archive" ]; then
-    cp "$archive" "$stage/archive.tgz"
+    # Copy the bytes only. cp would carry the quarantine mark of a browser
+    # download to the binary, and macOS would refuse to run it. The checksum
+    # below decides whether the archive is trusted.
+    cat < "$archive" > "$stage/archive.tgz"
 else
     curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent --show-error --location --retry 2 --connect-timeout 15 --max-time 180 \
         "https://github.com/canartuc/architecture.sh/releases/download/v$version/$file" -o "$stage/archive.tgz"
@@ -88,7 +104,7 @@ if [ -e "$dest" ] || [ -L "$dest" ]; then
     [ ! -L "$dest" ] && [ -f "$dest/.archsh-install" ] || fail "unmanaged directory $dest"
     for f in $files .archsh-install; do
         if [ -L "$dest/$f" ] || ! cmp -s "$stage/app/$f" "$dest/$f"; then
-            fail "different build already installed at $dest; uninstall it first"
+            fail "different build already installed at $dest; run this installer with --uninstall first"
         fi
     done
 else

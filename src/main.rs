@@ -26,6 +26,14 @@ use store::*;
 const HELP: &str = r#"archsh · architecture.sh
   archsh                           Project home
   archsh demo [--question]         Offline walkthrough
+  archsh --theme NAME [command]    Theme this dashboard
+  archsh --font NAME [command]     Font for this dashboard
+  archsh theme [list|NAME|reset]   Show, list or save a theme
+  archsh font [list|NAME|reset]    Show, list or save a bundled font
+  archsh font export DIR [NAME]    Copy regular and bold files offline
+  archsh font install [NAME]       Install for this user, for other terminals
+  archsh gallery [DIR]             Open previews or export an offline copy
+  Ctrl+P or :                      Search dashboard commands
   archsh doctor                    Local version and login checks
   archsh models claude|codex       Ask the CLI for supported settings
   archsh new [feature]             Interactive architect and context selection
@@ -58,12 +66,25 @@ pub fn cli(s: &str) -> Result<Cli> {
 }
 fn main() {
     if let Err(e) = entry(std::env::args().skip(1).collect()) {
-        eprintln!("archsh · {}", clean(&format!("{e:#}")));
+        // The terminal may already be gone, for example after a hangup.
+        let _ = writeln!(io::stderr(), "archsh · {}", clean(&format!("{e:#}")));
         std::process::exit(1)
     }
 }
+/// Write to stdout. A reader such as `head` or a pager may leave early, which
+/// ends the command quietly instead of with a panic.
+pub fn emit(text: impl std::fmt::Display) -> Result<()> {
+    let mut out = io::stdout().lock();
+    match write!(out, "{text}").and_then(|()| out.flush()) {
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => std::process::exit(0),
+        result => Ok(result?),
+    }
+}
+pub fn say(text: impl std::fmt::Display) -> Result<()> {
+    emit(format_args!("{text}\n"))
+}
 fn pretty<T: serde::Serialize>(v: &T) -> Result<()> {
-    println!("{}", serde_json::to_string_pretty(v)?);
+    say(format_args!("{}", serde_json::to_string_pretty(v)?))?;
     Ok(())
 }
 pub fn planning(
@@ -88,25 +109,31 @@ pub fn planning(
 }
 fn entry(args: Vec<String>) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
-    match args.as_slice() {
-        ["--help" | "help" | "-h"] => print!("{HELP}"),
-        ["--version" | "-V"] => println!("archsh {}", env!("CARGO_PKG_VERSION")),
-        ["--license"] => print!("{LICENSE}"),
-        ["template"] => print!("{TEMPLATE}"),
+    let (args, appearance) = ui::Appearance::parse(&args)?;
+    match args {
+        ["theme", rest @ ..] => ui::theme::command(rest)?,
+        ["font", rest @ ..] => ui::font::command(rest)?,
+        ["gallery", rest @ ..] => ui::font::gallery(rest)?,
+        ["--help" | "help" | "-h"] => emit(format_args!("{HELP}"))?,
+        ["--version" | "-V"] => say(format_args!("archsh {}", env!("CARGO_PKG_VERSION")))?,
+        ["--license"] => emit(format_args!("{LICENSE}"))?,
+        ["template"] => emit(format_args!("{TEMPLATE}"))?,
         ["schema"] => pretty(&schemars::schema_for!(Proposal))?,
-        ["example"] => print!("{}", include_str!("../examples/brief.json")),
+        ["example"] => emit(format_args!("{}", include_str!("../examples/brief.json")))?,
         ["bridge", path] => transport::bridge(path.as_ref())?,
-        ["doctor"] => println!("{}", provider::doctor()),
+        ["doctor"] => say(format_args!("{}", provider::doctor()))?,
         ["models", who] => pretty(&provider::discover(cli(who)?)?)?,
-        ["demo"] | ["demo", "--question"] => ui::demo(args.len() > 1)?,
-        [] | ["new"] | ["new", _] | ["resume", _] => ui::project(&args)?,
+        ["demo"] | ["demo", "--question"] => ui::demo(args.len() > 1, appearance)?,
+        [] | ["new"] | ["new", _] | ["resume", _] => ui::project(args, appearance)?,
         _ => {
             for signal in [libc::SIGINT, libc::SIGTERM] {
                 signal_hook::flag::register(signal, process::STOP.clone())?;
             }
+            // Closing the terminal must also stop the provider turn in progress.
+            process::end_on_hangup()?;
             let root = git::root()?;
             let mut db = Store::open(&root)?;
-            match args.as_slice() {
+            match args {
                 ["list"] => pretty(&db.list()?)?,
                 ["preview", feature] => pretty(&provider::planning_input(
                     feature,
@@ -116,7 +143,7 @@ fn entry(args: Vec<String>) -> Result<()> {
                 ["plan", who, feature] => {
                     let input = provider::planning_input(feature, &root, &git::head(&root)?)?;
                     let p = planning(&root, feature, Settings::new(cli(who)?), input)?;
-                    println!("{}", engine::create(&mut db, p)?.id);
+                    say(format_args!("{}", engine::create(&mut db, p)?.id))?;
                 }
                 ["import", who, path, feature] => {
                     let mut p = engine::new_plan(
@@ -131,7 +158,7 @@ fn entry(args: Vec<String>) -> Result<()> {
                             p.capabilities.insert(c, caps);
                         }
                     }
-                    println!("{}", engine::create(&mut db, p)?.id);
+                    say(format_args!("{}", engine::create(&mut db, p)?.id))?;
                 }
                 ["inspect", id, rev] => pretty(&db.load(id, Some(rev.parse()?))?)?,
                 [cmd, id, rest @ ..] => {
@@ -141,15 +168,17 @@ fn entry(args: Vec<String>) -> Result<()> {
                         ("inspect", []) => pretty(&r)?,
                         ("messages", []) => pretty(&r.messages)?,
                         ("export", []) => pretty(&r.plan)?,
-                        ("review", []) => println!("{}", clean(&review(&r)?)),
+                        ("review", []) => say(format_args!("{}", clean(&review(&r)?)))?,
                         ("revise", [path]) => {
                             let mut p: Plan = serde_json::from_slice(&fs::read(path)?)?;
                             p.base = git::head(&root)?;
                             p.original = r.plan.original.clone();
                             p.planned_with = r.plan.planned_with.clone();
+                            p.change_request = r.plan.change_request.clone();
                             p.sync();
                             engine::refresh(&mut p)?;
-                            println!("Revision {}", engine::revise(&mut db, &r, p)?.revision);
+                            let next = engine::revise(&mut db, &r, p)?;
+                            say(format_args!("Revision {}", next.revision))?;
                         }
                         ("approve", []) => {
                             ensure!(
@@ -157,7 +186,7 @@ fn entry(args: Vec<String>) -> Result<()> {
                                 "Local terminal confirmation required"
                             );
                             ensure!(r.phase == Phase::Review, "Not awaiting review");
-                            println!("{}", clean(&review(&r)?));
+                            say(format_args!("{}", clean(&review(&r)?)))?;
                             let digest = r.digest();
                             confirm(&digest)?;
                             authorize(&mut db, &root, &r, &digest)?;
@@ -181,9 +210,9 @@ fn entry(args: Vec<String>) -> Result<()> {
                             let repo = git::Repo::path(&db.dir, &r);
                             let diff = repo.diff(&r, rest.first().copied())?;
                             if io::stdout().is_terminal() {
-                                println!("{}", clean(&diff));
+                                say(printable(&diff))?;
                             } else {
-                                print!("{diff}");
+                                emit(format_args!("{diff}"))?;
                             }
                         }
                         ("reply", [mid, text]) => answer(&mut db, &r, mid.parse()?, text)?,
@@ -259,8 +288,9 @@ pub fn hold(db: &mut Store, r: &Run, mid: u64, value: bool) -> Result<()> {
 }
 fn confirm(digest: &str) -> Result<()> {
     let code = &digest[..8];
-    println!("Type {code} then Enter to approve and start. Esc cancels.");
-    io::stdout().flush()?;
+    say(format_args!(
+        "Type {code} then Enter to approve and start. Esc cancels."
+    ))?;
     terminal::enable_raw_mode()?;
     let result = (|| -> Result<()> {
         execute!(io::stdout(), EnableBracketedPaste)?;

@@ -162,6 +162,11 @@ impl Run {
     pub fn active(&self) -> bool {
         self.phase == Phase::Running && self.approval == self.digest()
     }
+    /// A pause stops new dispatch. A turn that is already running may still
+    /// report its messages.
+    pub fn approved(&self) -> bool {
+        matches!(self.phase, Phase::Running | Phase::Paused) && self.approval == self.digest()
+    }
     pub fn ready(&self) -> Vec<String> {
         if !self.active() {
             return vec![];
@@ -237,7 +242,9 @@ impl Run {
             }
         }
         if interrupted {
-            self.phase = Phase::Blocked;
+            if self.phase != Phase::Cancelled {
+                self.phase = Phase::Blocked;
+            }
             self.event("Interrupted turn. Inspect the worktree and replan before retrying.");
         }
     }
@@ -246,10 +253,22 @@ impl Run {
             .iter()
             .filter(|m| !m.resolved && !m.request.required.is_empty())
     }
+    /// An answer counts while it is on its way to the requester, or while the
+    /// requester's turn is still running and may be reading it. A requester
+    /// that ends its turn with the thread open has an open question again.
     pub fn answered(&self, thread: u64) -> bool {
-        self.messages
-            .iter()
-            .any(|m| m.thread == thread && m.request.kind == Kind::Answer && !m.held)
+        let asker = &self.messages[(thread - 1) as usize].from;
+        let reading = self
+            .tasks
+            .get(asker)
+            .is_some_and(|t| t.status == Status::Running);
+        self.messages.iter().any(|m| {
+            m.thread == thread
+                && m.request.kind == Kind::Answer
+                && !m.held
+                && m.request.to == *asker
+                && (reading || !m.delivered)
+        })
     }
     pub fn question(&self, mid: u64) -> Option<&Message> {
         self.outstanding()
@@ -270,9 +289,17 @@ impl Run {
         }
     }
     pub fn send(&mut self, from: &str, r: Send) -> Result<u64> {
+        // A turn that was running when the user paused may still report.
+        // The human answers a running feature, as before.
+        let open = if from == HUMAN {
+            self.active()
+        } else {
+            self.approved()
+        };
         ensure!(
-            self.active() && self.plan.route(from, &r.to),
-            "Delivery outside approved routes"
+            open && self.plan.route(from, &r.to),
+            "No approved route from {from} to {}",
+            r.to
         );
         ensure!(
             id(&r.key)
@@ -293,17 +320,21 @@ impl Run {
             );
             return Ok(old.id);
         }
+        // The budget limits automated traffic. It must not stop the human
+        // from answering a question that work is waiting on.
         ensure!(
-            self.messages.len() < self.plan.max_messages,
+            self.messages.len() < self.plan.max_messages || (from == HUMAN && r.reply_to > 0),
             "Message budget reached"
         );
+        // An artifact names a file that each assignment in the exchange can
+        // already read. The architect and the human have no file scope.
+        let reads = |who: &str, path: &String| {
+            let scoped = |j: &Job| j.paths.contains(path) || j.references.contains(path);
+            self.plan.job(who).map_or(true, scoped)
+        };
         for path in &r.artifacts {
             ensure!(
-                safe_path(path)
-                    && [from, r.to.as_str()].iter().all(|who| self
-                        .plan
-                        .job(who)
-                        .is_ok_and(|j| j.paths.contains(path) || j.references.contains(path))),
+                safe_path(path) && reads(from, path) && reads(&r.to, path),
                 "Artifact is outside shared scope"
             );
         }
@@ -315,13 +346,17 @@ impl Run {
                 .iter()
                 .find(|m| m.id == r.reply_to)
                 .context("Unknown reply target")?;
+            thread = parent.thread;
+            // The architect joins a thread only while it is escalated to it. A
+            // question for the human, or one escalated further, waits for the human.
+            let asked = &self.messages[(thread - 1) as usize];
+            let lead = from == LEAD && asked.escalated == 1 && asked.request.to != HUMAN;
             ensure!(
                 parent.from == r.to
-                    && (parent.request.to == from || from == HUMAN || from == LEAD)
+                    && (parent.request.to == from || from == HUMAN || lead)
                     && !parent.held,
                 "Not a participant"
             );
-            thread = parent.thread;
             ensure!(
                 !self.messages[(thread - 1) as usize].resolved,
                 "Closed thread"

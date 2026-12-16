@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>architecture.sh · Themes and fonts</title>
+<style>
+/* bundled fonts */
+@font-face{font-family:archsh-0;src:url('../../assets/fonts/JetBrainsMonoNerdFont-Regular.ttf') format('truetype');font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:archsh-0;src:url('../../assets/fonts/JetBrainsMonoNerdFont-Bold.ttf') format('truetype');font-style:normal;font-weight:700;font-display:swap}
+@font-face{font-family:archsh-1;src:url('../../assets/fonts/FiraCodeNerdFont-Regular.ttf') format('truetype');font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:archsh-1;src:url('../../assets/fonts/FiraCodeNerdFont-Bold.ttf') format('truetype');font-style:normal;font-weight:700;font-display:swap}
+@font-face{font-family:archsh-2;src:url('../../assets/fonts/CaskaydiaCoveNerdFont-Regular.ttf') format('truetype');font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:archsh-2;src:url('../../assets/fonts/CaskaydiaCoveNerdFont-Bold.ttf') format('truetype');font-style:normal;font-weight:700;font-display:swap}
+@font-face{font-family:archsh-3;src:url('../../assets/fonts/JetBrainsMono-Regular.ttf') format('truetype');font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:archsh-3;src:url('../../assets/fonts/JetBrainsMono-Bold.ttf') format('truetype');font-style:normal;font-weight:700;font-display:swap}
+@font-face{font-family:archsh-4;src:url('../../assets/fonts/FiraCode-Regular.ttf') format('truetype');font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:archsh-4;src:url('../../assets/fonts/FiraCode-Bold.ttf') format('truetype');font-style:normal;font-weight:700;font-display:swap}
+@font-face{font-family:archsh-5;src:url('../../assets/fonts/CascadiaCode-Regular.ttf') format('truetype');font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:archsh-5;src:url('../../assets/fonts/CascadiaCode-Bold.ttf') format('truetype');font-style:normal;font-weight:700;font-display:swap}
+@font-face{font-family:archsh-6;src:url('../../assets/fonts/IBMPlexMono-Regular.ttf') format('truetype');font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:archsh-6;src:url('../../assets/fonts/IBMPlexMono-Bold.ttf') format('truetype');font-style:normal;font-weight:700;font-display:swap}
+/* end fonts */
+*{box-sizing:border-box}html{--bg:#1e1e2e;--pane:#181825;--ink:#cdd6f4;--dim:#9399b2;--accent:#89b4fa;--alt:#cba6f7;--highlight:#f9e2af;--pass:#a6e3a1}
+body{margin:0 auto;background:var(--pane);color:var(--ink);font:15px/1.4 system-ui,sans-serif;max-width:1600px;padding:clamp(16px,3vw,48px)}
+header,footer,.bar,nav,button,aside section{display:flex;align-items:center}header,footer,.bar,button{justify-content:space-between}
+header{padding-bottom:26px;gap:12px;flex-wrap:wrap}
+h1,h2{margin:0;letter-spacing:-.04em}h1{font-size:clamp(21px,2.1vw,30px);font-weight:620}h1 span{color:var(--dim);font-weight:400}
+h2{font-size:15px;font-weight:600;letter-spacing:0}
+.bar{margin-bottom:13px;gap:10px;flex-wrap:wrap}
+code,pre,.brand,button i{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+main{display:grid;grid-template-columns:224px minmax(0,1fr);gap:clamp(16px,2.25vw,40px);align-items:start}
+nav{gap:4px}button{background:none;color:var(--dim);font:inherit;font-weight:500;cursor:pointer;gap:9px;padding:9px 10px;border:1px solid transparent;border-radius:7px}
+button i{font-size:12px;font-style:normal;opacity:.85}
+button:hover,button[aria-pressed=true]{color:var(--ink);background:var(--bg)}button[aria-pressed=true]{border-color:var(--accent)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+aside section{flex-direction:column;gap:4px}aside button{width:100%;font-size:14px}button .name{margin-right:auto}
+.chips{display:flex;gap:3px}.chips b{width:9px;height:13px;border-radius:2px}
+#display{min-width:0;container-type:inline-size}
+.shell{background:var(--bg);border:1px solid color-mix(in srgb,var(--dim) 30%,transparent);border-radius:11px;overflow:auto;box-shadow:0 12px 50px #0001}
+pre{margin:0;padding:1.55cqw 1.15cqw;font-family:var(--terminal-font),archsh-0,monospace;line-height:1.19;font-size:max(10px,min(1.31cqw,1.67vh));font-variant-ligatures:none;font-weight:400;min-width:max-content;white-space:pre}
+pre span{display:inline-block;vertical-align:top}.w{width:2ch;text-align:center}.strong{font-weight:bold}/* capture styles */.f0{color:var(--v0)}.b0{background-color:var(--v0)}.f1{color:var(--v1)}.b1{background-color:var(--v1)}.f2{color:var(--v2)}.b2{background-color:var(--v2)}.f3{color:var(--v3)}.b3{background-color:var(--v3)}.f4{color:var(--v4)}.b4{background-color:var(--v4)}.f5{color:var(--v5)}.b5{background-color:var(--v5)}.f6{color:var(--v6)}.b6{background-color:var(--v6)}.f7{color:var(--v7)}.b7{background-color:var(--v7)}.f8{color:var(--v8)}.b8{background-color:var(--v8)}/* end styles */
+footer{color:var(--dim);gap:10px;margin-top:18px;font-size:13px;flex-wrap:wrap}
+#name,code,i{color:var(--accent)}code{padding:6px 0}.note{font-size:13px;color:var(--dim);margin-top:20px;line-height:1.6}
+@media(max-width:1000px){main{grid-template-columns:1fr}aside section{flex-direction:row;flex-wrap:wrap}aside button{width:auto;padding:6px 9px}aside .chips,.note{display:none}header{padding-bottom:16px}}
+@media(max-width:600px){nav button{padding:6px 9px;font-size:13px}}
+
+header .tools,header .tools nav,#open{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#open{margin-left:10px;color:var(--ink);border-color:color-mix(in srgb,var(--accent) 45%,transparent);gap:12px}
+#open kbd,dialog kbd{font-size:12px;color:var(--accent)}
+#family{font-weight:500;letter-spacing:0;color:var(--dim)}
+dialog{width:min(500px,92vw);padding:0;border:1px solid var(--accent);border-radius:13px;background:var(--pane);color:var(--ink);box-shadow:0 12px 70px #0005}
+dialog::backdrop{background:#0d101c5e}
+dialog header{padding:18px 20px 10px}dialog input{width:calc(100% - 32px);margin:2px 16px 12px;background:var(--bg);color:var(--ink);font:inherit;padding:12px;border:1px solid var(--dim);border-radius:7px;outline-color:var(--accent)}
+dialog input::placeholder{color:var(--dim)}
+#results{overflow-y:auto;max-height:min(50vh,420px);padding:0 14px}
+#results button{width:100%;text-align:left;justify-content:start;padding:9px 14px;min-height:44px}
+#results button small{color:var(--dim);flex:0 0 64px}#results button span{flex:1}
+#results button[aria-selected=true]{color:var(--ink);background:var(--bg);border-color:var(--accent)}
+#results button i{font:400 13px var(--terminal-font),monospace;color:var(--accent);white-space:nowrap}
+dialog footer{margin:0;padding:16px 20px;gap:9px;justify-content:flex-start}
+#empty{margin-left:14px;color:var(--dim)}
+@media(max-width:600px){#open{margin-left:0}#results button i{display:none}header .tools{gap:4px}#open kbd{display:none}}
+</style>
+<header><h1><span class="brand">architecture.sh</span> &nbsp; / &nbsp;Themes &amp; fonts</h1>
+<div class="tools"><nav aria-label="Screen"><button data-view="0" aria-pressed="true">Map</button><button data-view="1">Answer</button><button data-view="2">Revise</button></nav><button id="open" aria-haspopup="dialog">Commands <kbd>Ctrl+P</kbd></button></div></header>
+<main><aside><section aria-label="Select a theme" id="themes"></section>
+<div class="note">Use ↑ and ↓ or the number keys to compare themes. Open <strong>Commands</strong> to try a font. Changes stay in this preview.</div></aside>
+<div id="display"><div class="bar"><h2 id="name" aria-live="polite"></h2><span id="family"></span><code id="command"></code></div>
+<div class="shell" tabindex="0" aria-label="Captured terminal screen"><!-- demo frames --><pre id="v0" ><span class="f0 b1"> </span><span class="f2 b1 strong">architecture.sh   /   Markdown review brief</span><span class="f0 b1">                                              </span><span class="f3 b1 strong">DEMO · r1 · Running</span><span class="f0 b1">           </span>
+<span class="f0 b1">                                 </span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1"> </span><span class="f3 b1 strong">ARCHITECT</span><span class="f0 b1">                      </span><span class="f5 b1">│</span><span class="f0 b4"> </span><span class="f4 b3 strong">g Architecture</span><span class="f0 b4">  </span><span class="f5 b4">o Order</span><span class="f0 b4">  </span><span class="f5 b4">p Plan</span><span class="f0 b4">  </span><span class="f5 b4">M Messages</span><span class="f0 b4">  </span><span class="f5 b4">! Questions</span><span class="f0 b4">             </span><span class="f6 b4 strong">1 open · !</span><span class="f0 b4">       </span>
+<span class="f0 b1">   Claude Code                  </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4">   </span><span class="f3 b1 strong">╭───────────────────────────────╮</span><span class="f0 b4">               </span><span class="f6 b1 strong">╔═══════════════════════════════╗</span><span class="f0 b4">   </span>
+<span class="f0 b1"> </span><span class="f3 b1 strong">  DESIGN</span><span class="f0 b1">                       </span><span class="f5 b1">│</span><span class="f0 b4">   </span><span class="f3 b1 strong">│</span><span class="f0 b1">       </span><span class="f2 b1 strong">1 Brief template</span><span class="f0 b1">        </span><span class="f3 b1 strong">│</span><span class="f0 b4">   </span><span class="f6 b4 strong">sections</span><span class="f0 b4">    </span><span class="f6 b1 strong">║</span><span class="f0 b1">       </span><span class="f6 b1 strong">2 Change summary</span><span class="f0 b1">        </span><span class="f6 b1 strong">║</span><span class="f0 b4">   </span>
+<span class="f0 b1"> </span><span class="f0 b1 strong">  Brief template</span><span class="f0 b1">               </span><span class="f5 b1">│</span><span class="f0 b4">   </span><span class="f3 b1 strong">│</span><span class="f0 b1">            </span><span class="f5 b1">Design</span><span class="f0 b1">             </span><span class="f3 b1 strong">│</span><span class="f6 b4 strong">━━━━━━━━━━━━━━▶</span><span class="f6 b1 strong">║</span><span class="f0 b1">           </span><span class="f5 b1">Analysis</span><span class="f0 b1">            </span><span class="f6 b1 strong">║</span><span class="f0 b4">   </span>
+<span class="f0 b1"> </span><span class="f7 b1">   Design    claude <span class="w">✅</span> Passed</span><span class="f0 b1">  </span><span class="f5 b1">│</span><span class="f0 b4">   </span><span class="f3 b1 strong">│</span><span class="f0 b1">           </span><span class="f7 b1"><span class="w">✅</span> Passed</span><span class="f0 b1">           </span><span class="f3 b1 strong">│</span><span class="f0 b4">               </span><span class="f6 b1 strong">║</span><span class="f0 b1">         </span><span class="f6 b1 strong"><span class="w">🙋</span> Needs you</span><span class="f0 b1">          </span><span class="f6 b1 strong">║</span><span class="f0 b4">   </span>
+<span class="f0 b1"> </span><span class="f3 b1 strong">  ANALYSIS</span><span class="f0 b1">                     </span><span class="f5 b1">│</span><span class="f0 b4">   </span><span class="f3 b1 strong">╰───────────────────────────────╯</span><span class="f0 b4">               </span><span class="f6 b1 strong">╚═══════════════════════════════╝</span><span class="f0 b4">   </span>
+<span class="f0 b1"> </span><span class="f6 b1 strong">  Change summary</span><span class="f0 b1">               </span><span class="f5 b1">│</span><span class="f0 b4">                                                              </span><span class="f6 b4 strong">▲</span><span class="f0 b4">    </span><span class="f6 b4 strong">┃</span><span class="f0 b4">    </span><span class="f6 b4 strong">Markdown</span><span class="f0 b4">       </span>
+<span class="f0 b1"> </span><span class="f1 b3 strong">   Build     claude <span class="w">🙋</span> YOU</span><span class="f0 b1">     </span><span class="f5 b1">│</span><span class="f0 b4">                                            </span><span class="f6 b4 strong">┏━━feedback━━━━━━━┛</span><span class="f0 b4">    </span><span class="f6 b4 strong">┃</span><span class="f0 b4">                   </span>
+<span class="f0 b1">    Review    codex  <span class="w">⏳</span> Pending </span><span class="f5 b1">│</span><span class="f0 b4">                                            </span><span class="f6 b4 strong">┃</span><span class="f0 b4">                      </span><span class="f6 b4 strong">┃</span><span class="f0 b4">                   </span>
+<span class="f0 b1"> </span><span class="f3 b1 strong">  DELIVERY</span><span class="f0 b1">                     </span><span class="f5 b1">│</span><span class="f0 b4">                                            </span><span class="f6 b4 strong">┃</span><span class="f0 b4">                      </span><span class="f6 b4 strong">┃</span><span class="f0 b4">                   </span>
+<span class="f0 b1"> </span><span class="f0 b1 strong">  Brief assembly</span><span class="f0 b1">               </span><span class="f5 b1">│</span><span class="f0 b4">                         </span><span class="f6 b4 strong">┏━━━━━━━━━━━━━━━━━━┛</span><span class="f0 b4">                      </span><span class="f6 b4 strong">▼</span><span class="f0 b4">                   </span>
+<span class="f0 b1">    Build     codex  <span class="w">🏃</span> Running </span><span class="f5 b1">│</span><span class="f0 b4">   </span><span class="f3 b1 strong">╭───────────────────────────────╮</span><span class="f0 b4">               </span><span class="f3 b1 strong">╭───────────────────────────────╮</span><span class="f0 b4">   </span>
+<span class="f0 b1"> </span><span class="f3 b1 strong">  REVIEW</span><span class="f0 b1">                       </span><span class="f5 b1">│</span><span class="f0 b4">   </span><span class="f3 b1 strong">│</span><span class="f0 b1">       </span><span class="f2 b1 strong">4 Evidence check</span><span class="f0 b1">        </span><span class="f3 b1 strong">│</span><span class="f0 b4">     </span><span class="f5 b4">links</span><span class="f0 b4">     </span><span class="f3 b1 strong">│</span><span class="f0 b1">       </span><span class="f2 b1 strong">3 Brief assembly</span><span class="f0 b1">        </span><span class="f3 b1 strong">│</span><span class="f0 b4">   </span>
+<span class="f0 b1"> </span><span class="f0 b1 strong">  Evidence check</span><span class="f0 b1">               </span><span class="f5 b1">│</span><span class="f0 b4">   </span><span class="f3 b1 strong">│</span><span class="f0 b1">            </span><span class="f5 b1">Review</span><span class="f0 b1">             </span><span class="f3 b1 strong">│</span><span class="f5 b4">◀──────────────</span><span class="f3 b1 strong">│</span><span class="f0 b1">           </span><span class="f5 b1">Delivery</span><span class="f0 b1">            </span><span class="f3 b1 strong">│</span><span class="f0 b4">   </span>
+<span class="f0 b1">    Security  codex  <span class="w">⏳</span> Pending </span><span class="f5 b1">│</span><span class="f0 b4">   </span><span class="f3 b1 strong">│</span><span class="f0 b1">        </span><span class="f8 b1">claude + codex</span><span class="f0 b1">         </span><span class="f3 b1 strong">│</span><span class="f0 b4">               </span><span class="f3 b1 strong">│</span><span class="f0 b1">          </span><span class="f3 b1 strong"><span class="w">🏃</span> Running</span><span class="f0 b1">           </span><span class="f3 b1 strong">│</span><span class="f0 b4">   </span>
+<span class="f0 b1">    Sign-off  claude <span class="w">⏳</span> Pending </span><span class="f5 b1">│</span><span class="f0 b4">   </span><span class="f3 b1 strong">╰───────────────────────────────╯</span><span class="f0 b4">               </span><span class="f3 b1 strong">╰───────────────────────────────╯</span><span class="f0 b4">   </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4"> Summarize changes in Markdown. · <span class="w">💬</span> Waiting                                           </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4"> Scope SUMMARY.md   ·   Check Link the change                                          </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4"> Skills Release It!, Tracer Bullets                                                    </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4"> Requested Claude Code / default / default   ·   Reported unknown                      </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4"> 1 Brief template → 2 Change summary   ·   sections                                    </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4"> 2 Change summary → 3 Brief assembly   ·   Markdown                                    </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4"> 4 Evidence check → 2 Change summary   ·   feedback                                    </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1"> </span><span class="f3 b1 strong"> Claude Code  ·  Change summary / Build  ·  write  ·  offline  ·  turn 1 ─────────────────────────────────────────────</span><span class="f0 b1"> </span>
+<span class="f0 b1"> </span><span class="f6 b1 strong">› write asks  Should the summary compare against main or the last release?</span><span class="f0 b1">                                             </span>
+<span class="f0 b1"> </span><span class="f6 b1 strong">Enter to answer   →   type your reply   →   Enter to send</span><span class="f0 b1">                                                              </span>
+<span class="f0 b1"> </span><span class="f0 b1 strong">Space step   ←/→ history   r reset   ↑/↓ agent   ! questions</span><span class="f0 b1">                                                           </span>
+<span class="f0 b1"> </span><span class="f5 b1">Ctrl+P commands   / prompt   ! questions   M messages   ? keys   q detach</span><span class="f0 b1">                                              </span></pre><pre id="v1" hidden><span class="f0 b1"> </span><span class="f2 b1 strong">architecture.sh   /   Markdown review brief</span><span class="f0 b1">                                              </span><span class="f3 b1 strong">DEMO · r1 · Running</span><span class="f0 b1">           </span>
+<span class="f0 b1">                                 </span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1"> </span><span class="f3 b1 strong">ARCHITECT</span><span class="f0 b1">                      </span><span class="f5 b1">│</span><span class="f0 b4"> </span><span class="f5 b4">g Architecture</span><span class="f0 b4">  </span><span class="f5 b4">o Order</span><span class="f0 b4">  </span><span class="f5 b4">p Plan</span><span class="f0 b4">  </span><span class="f5 b4">M Messages</span><span class="f0 b4">  </span><span class="f4 b3 strong">! Questions</span><span class="f0 b4">             </span><span class="f6 b4 strong">1 open · !</span><span class="f0 b4">       </span>
+<span class="f0 b1">   Claude Code                  </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4"> Question #3   ·   Claude Code   ·   write                                             </span>
+<span class="f0 b1"> </span><span class="f3 b1 strong">  DESIGN</span><span class="f0 b1">                       </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1"> </span><span class="f0 b1 strong">  Brief template</span><span class="f0 b1">               </span><span class="f5 b1">│</span><span class="f0 b4"> Should the summary compare against main or the last release?                          </span>
+<span class="f0 b1"> </span><span class="f7 b1">   Design    claude <span class="w">✅</span> Passed</span><span class="f0 b1">  </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1"> </span><span class="f3 b1 strong">  ANALYSIS</span><span class="f0 b1">                     </span><span class="f5 b1">│</span><span class="f0 b4"> Requested answer   Comparison base                                                    </span>
+<span class="f0 b1"> </span><span class="f6 b1 strong">  Change summary</span><span class="f0 b1">               </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1"> </span><span class="f1 b3 strong">   Build     claude <span class="w">🙋</span> YOU</span><span class="f0 b1">     </span><span class="f5 b1">│</span><span class="f0 b4"> Evidence   None                                                                       </span>
+<span class="f0 b1">    Review    codex  <span class="w">⏳</span> Pending </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1"> </span><span class="f3 b1 strong">  DELIVERY</span><span class="f0 b1">                     </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1"> </span><span class="f0 b1 strong">  Brief assembly</span><span class="f0 b1">               </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1">    Build     codex  <span class="w">🏃</span> Running </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1"> </span><span class="f3 b1 strong">  REVIEW</span><span class="f0 b1">                       </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1"> </span><span class="f0 b1 strong">  Evidence check</span><span class="f0 b1">               </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1">    Security  codex  <span class="w">⏳</span> Pending </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1">    Sign-off  claude <span class="w">⏳</span> Pending </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1">                                </span><span class="f5 b1">│</span><span class="f0 b4">                                                                                       </span>
+<span class="f0 b1"> </span><span class="f6 b1 strong"> Reply to write · question #3 · Enter to send ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span><span class="f0 b1"> </span>
+<span class="f0 b1"> </span><span class="f0 b1 strong">› ▏Type your answer here</span><span class="f0 b1">                                                                                               </span>
+<span class="f0 b1"> </span><span class="f6 b1 strong">Your reply will be attached to this question.</span><span class="f0 b1">                                                                          </span>
+<span class="f0 b1"> </span><span class="f0 b1 strong">Enter send answer   Esc keep draft   Ctrl-U clear   PgUp/Dn read question</span><span class="f0 b1">                                              </span>
+<span class="f0 b1"> </span><span class="f5 b1">←/→ move cursor   Home/End jump   Ctrl+P commands</span><span class="f0 b1">                                                                      </span></pre><pre id="v2" hidden><span class="f0 b1"> </span><span class="f2 b1 strong">Proposed revision 2  ·  Unsaved  ·  Offline example · no AI</span><span class="f0 b1">                                                            </span>
+<span class="f0 b1"> </span><span class="f3 b1 strong">g Architecture    o Order    d Changes    p Full plan    ↑/↓ select agent</span><span class="f0 b1">                                              </span>
+<span class="f0 b4">                                                                                                                        </span>
+<span class="f0 b4">   </span><span class="f5 b1">╭──────────────────────────────╮</span><span class="f0 b4">         </span><span class="f5 b1">╭──────────────────────────────╮</span><span class="f0 b4">         </span><span class="f5 b1">╭──────────────────────────────╮</span><span class="f0 b4">   </span>
+<span class="f0 b4">   </span><span class="f5 b1">│</span><span class="f0 b1">       </span><span class="f2 b1 strong">1 Brief template</span><span class="f0 b1">       </span><span class="f5 b1">│</span><span class="f5 b4">sections</span><span class="f0 b4"> </span><span class="f5 b1">│</span><span class="f0 b1">       </span><span class="f2 b1 strong">2 Change summary</span><span class="f0 b1">       </span><span class="f5 b1">│</span><span class="f5 b4">Markdown</span><span class="f0 b4"> </span><span class="f5 b1">│</span><span class="f0 b1">       </span><span class="f2 b1 strong">3 Brief assembly</span><span class="f0 b1">       </span><span class="f5 b1">│</span><span class="f0 b4">   </span>
+<span class="f0 b4">   </span><span class="f5 b1">│</span><span class="f0 b1">            </span><span class="f5 b1">Design</span><span class="f0 b1">            </span><span class="f5 b1">│</span><span class="f5 b4">────────▶</span><span class="f5 b1">│</span><span class="f0 b1">           </span><span class="f5 b1">Analysis</span><span class="f0 b1">           </span><span class="f5 b1">│</span><span class="f5 b4">────────▶</span><span class="f5 b1">│</span><span class="f0 b1">           </span><span class="f5 b1">Delivery</span><span class="f0 b1">           </span><span class="f5 b1">│</span><span class="f0 b4">   </span>
+<span class="f0 b4">   </span><span class="f5 b1">│</span><span class="f0 b1">            </span><span class="f8 b1">claude</span><span class="f0 b1">            </span><span class="f5 b1">│</span><span class="f0 b4">         </span><span class="f5 b1">│</span><span class="f0 b1">        </span><span class="f8 b1">claude + codex</span><span class="f0 b1">        </span><span class="f5 b1">│</span><span class="f0 b4">         </span><span class="f5 b1">│</span><span class="f0 b1">            </span><span class="f8 b1">codex</span><span class="f0 b1">             </span><span class="f5 b1">│</span><span class="f0 b4">   </span>
+<span class="f0 b4">   </span><span class="f5 b1">╰──────────────────────────────╯</span><span class="f0 b4">         </span><span class="f5 b1">╰──────────────────────────────╯</span><span class="f0 b4">         </span><span class="f5 b1">╰──────────────────────────────╯</span><span class="f0 b4">   </span>
+<span class="f0 b4">                                                                  </span><span class="f5 b4">▲</span><span class="f0 b4">                                  </span><span class="f5 b4">│</span><span class="f0 b4">     </span><span class="f5 b4">links</span><span class="f0 b4">        </span>
+<span class="f0 b4">                                                                  </span><span class="f5 b4">└─────────────┐</span><span class="f0 b4">  </span><span class="f5 b4">feedback</span><span class="f0 b4">          </span><span class="f5 b4">│</span><span class="f0 b4">                  </span>
+<span class="f0 b4">                                                                                </span><span class="f5 b4">│</span><span class="f0 b4">                    </span><span class="f5 b4">│</span><span class="f0 b4">                  </span>
+<span class="f0 b4">                                                                                </span><span class="f5 b4">│</span><span class="f0 b4">                    </span><span class="f5 b4">│</span><span class="f0 b4">                  </span>
+<span class="f0 b4">                                                                                </span><span class="f5 b4">└──────────────┐</span><span class="f0 b4">     </span><span class="f5 b4">▼</span><span class="f0 b4">                  </span>
+<span class="f0 b4">                                            </span><span class="f6 b1 strong">╔══════════════════════════════╗</span><span class="f0 b4">         </span><span class="f3 b1 strong">╭──────────────────────────────╮</span><span class="f0 b4">   </span>
+<span class="f0 b4">                                            </span><span class="f6 b1 strong">║</span><span class="f0 b1">          </span><span class="f6 b1 strong">5 Handoff</span><span class="f0 b1">           </span><span class="f6 b1 strong">║</span><span class="f6 b4 strong">verified</span><span class="f0 b4"> </span><span class="f3 b1 strong">│</span><span class="f0 b1">       </span><span class="f2 b1 strong">4 Evidence check</span><span class="f0 b1">       </span><span class="f3 b1 strong">│</span><span class="f0 b4">   </span>
+<span class="f0 b4">                                            </span><span class="f6 b1 strong">║</span><span class="f0 b1">            </span><span class="f5 b1">Review</span><span class="f0 b1">            </span><span class="f6 b1 strong">║</span><span class="f6 b4 strong">◀━━━━━━━━</span><span class="f3 b1 strong">│</span><span class="f0 b1">            </span><span class="f5 b1">Review</span><span class="f0 b1">            </span><span class="f3 b1 strong">│</span><span class="f0 b4">   </span>
+<span class="f0 b4">                                            </span><span class="f6 b1 strong">║</span><span class="f0 b1">            </span><span class="f8 b1">claude</span><span class="f0 b1">            </span><span class="f6 b1 strong">║</span><span class="f0 b4">         </span><span class="f3 b1 strong">│</span><span class="f0 b1">            </span><span class="f8 b1">codex</span><span class="f0 b1">             </span><span class="f3 b1 strong">│</span><span class="f0 b4">   </span>
+<span class="f0 b4">                                            </span><span class="f6 b1 strong">╚══════════════════════════════╝</span><span class="f0 b4">         </span><span class="f3 b1 strong">╰──────────────────────────────╯</span><span class="f0 b4">   </span>
+<span class="f0 b4">                                                                                                                        </span>
+<span class="f0 b4">                                                                                                                        </span>
+<span class="f0 b4">                                                                                                                        </span>
+<span class="f0 b4">                                                                                                                        </span>
+<span class="f0 b4">                                                                                                                        </span>
+<span class="f0 b4"> </span><span class="f7 b4">+ Part handoff · Review / Handoff</span><span class="f0 b4">                                                                                      </span>
+<span class="f0 b4"> </span><span class="f7 b4">+ Link evidence → handoff · verified</span><span class="f0 b4">                                                                                   </span>
+<span class="f0 b4"> </span><span class="f6 b4 strong">~ signoff · part   &quot;evidence&quot; → &quot;handoff&quot;</span><span class="f0 b4">                                                                              </span>
+<span class="f0 b4">                                                                                                                        </span>
+<span class="f0 b4">                                                                                                                        </span>
+<span class="f0 b4">                                                                                                                        </span>
+<span class="f0 b4">                                                                                                                        </span>
+<span class="f0 b4">                                                                                                                        </span>
+<span class="f0 b4">                                                                                                                        </span>
+<span class="f0 b4">                                                                                                                        </span>
+<span class="f0 b4">                                                                                                                        </span>
+<span class="f0 b1"> </span><span class="f6 b1 strong">Enter save revision    Esc edit request    J/K scroll    Tab switch view</span><span class="f0 b1">                                               </span>
+<span class="f0 b1"> </span><span class="f5 b1">Saving requires fresh approval before execution.    Ctrl+P commands</span><span class="f0 b1">                                                    </span></pre><!-- end frames --></div>
+<footer><span>Captured from the offline demo · 120 × 36</span><span id="hint"></span></footer></div></main>
+<dialog id="palette" aria-labelledby="dialog-title">
+<header><h2 id="dialog-title">Command palette</h2><kbd id="count"></kbd></header>
+<input id="search" role="combobox" aria-expanded="true" aria-controls="results" aria-autocomplete="list" aria-label="Search commands" placeholder="Search fonts, themes and screens…" autocomplete="off" spellcheck="false">
+<div id="results" role="listbox" aria-label="Commands"></div>
+<p id="empty" hidden>No matches. Clear the search to try again.</p>
+<footer><kbd>↑↓</kbd> Select <kbd>Enter</kbd> Apply <kbd>Esc</kbd> Cancel</footer>
+</dialog>
+<script>
+// generated theme data
+const data=[{"name": "Catppuccin Mocha", "slug": "catppuccin", "colors": ["#cdd6f4", "#181825", "#cba6f7", "#89b4fa", "#1e1e2e", "#9399b2", "#f9e2af", "#a6e3a1", "#94e2d5"]}, {"name": "Tokyo Night", "slug": "tokyo-night", "colors": ["#c0caf5", "#16161e", "#bb9af7", "#7aa2f7", "#1a1b26", "#a9b1d6", "#e0af68", "#9ece6a", "#7dcfff"]}, {"name": "Dracula", "slug": "dracula", "colors": ["#f8f8f2", "#44475a", "#ff93d1", "#c9a7fa", "#282a36", "#aeb7d0", "#f1fa8c", "#50fa7b", "#8be9fd"]}, {"name": "Nord", "slug": "nord", "colors": ["#eceff4", "#3b4252", "#c3a5be", "#88c0d0", "#2e3440", "#97b1cc", "#ebcb8b", "#a3be8c", "#8fbcbb"]}, {"name": "Gruvbox Dark", "slug": "gruvbox", "colors": ["#ebdbb2", "#3c3836", "#d58da1", "#8ec07c", "#282828", "#aea08c", "#fabd2f", "#b8bb26", "#89a99d"]}, {"name": "One Dark", "slug": "one-dark", "colors": ["#abb2bf", "#21252b", "#c678dd", "#61afef", "#282c34", "#8c939f", "#e5c07b", "#98c379", "#56b6c2"]}, {"name": "Kanagawa Wave", "slug": "kanagawa", "colors": ["#dcd7ba", "#2a2a37", "#9d89bd", "#7e9cd8", "#1f1f28", "#968dab", "#e6c384", "#98bb6c", "#7fb4ca"]}, {"name": "Solarized Light", "slug": "solarized", "colors": ["#576c73", "#eee8d5", "#5d62aa", "#1e6da5", "#fdf6e3", "#586c73", "#846400", "#616f00", "#1e736d"]}, {"name": "Rosé Pine Dawn", "slug": "rose-pine", "colors": ["#464261", "#f2e9e1", "#746288", "#286983", "#faf4ed", "#6a6681", "#8e5f1f", "#286983", "#42717a"]}, {"name": "GitHub Light", "slug": "github-light", "colors": ["#1f2328", "#f6f8fa", "#6639ba", "#0550ae", "#ffffff", "#57606a", "#9a6700", "#116329", "#0a3069"]}], roles={"bg": "v4", "pane": "v1", "ink": "v0", "dim": "v5", "accent": "v3", "alt": "v2", "highlight": "v6", "pass": "v7"}, fonts=[{"slug": "jetbrains-mono-nerd", "name": "JetBrains Mono Nerd Font"}, {"slug": "fira-code-nerd", "name": "Fira Code Nerd Font"}, {"slug": "caskaydia-cove-nerd", "name": "CaskaydiaCove Nerd Font"}, {"slug": "jetbrains-mono", "name": "JetBrains Mono"}, {"slug": "fira-code", "name": "Fira Code"}, {"slug": "cascadia-code", "name": "Cascadia Code"}, {"slug": "ibm-plex-mono", "name": "IBM Plex Mono"}];
+// end data
+const root=document.documentElement;
+const choices=document.querySelector('#themes');
+let selected=0, typeface=0, view=0;
+function selectFont(i) {
+ typeface=i;
+ root.style.setProperty('--terminal-font','archsh-'+i);
+ document.querySelector('#family').textContent=fonts[i].name;
+ document.querySelector('#command').textContent='archsh font '+fonts[i].slug;
+}
+function selectTheme(i){
+ selected=i;
+ const {name,slug,colors}=data[i];
+ colors.forEach((v,k)=>root.style.setProperty('--v'+k,v));
+ Object.entries(roles).forEach(([key,v])=>root.style.setProperty('--'+key,'var(--'+v+')'));
+ document.querySelector('#name').textContent=name;
+ document.querySelector('#command').textContent='archsh theme '+slug;
+ Array.from(choices.children).forEach((el,k)=>el.setAttribute('aria-pressed',String(i===k)));
+}
+data.forEach(({name,colors},i)=>{
+ const btn=document.createElement('button');
+ const key=document.createElement('i'); key.textContent=(i+1)%10;
+ const label=document.createElement('span'); label.className='name';label.textContent=name;
+ const chips=document.createElement('span');chips.className='chips';
+ for(const role of ['accent','alt','pass','highlight']){
+  const chip=document.createElement('b');chip.style.background=colors[Number(roles[role].slice(1))];chips.append(chip);
+ }
+ btn.append(key,label,chips);btn.onclick=()=>selectTheme(i);choices.append(btn);
+});
+function showView(n){
+ view=n;
+ document.querySelectorAll('pre').forEach((p,i)=>p.hidden=i!==n);
+ document.querySelectorAll('nav button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===n)));
+ document.querySelector('#hint').textContent=['In the app, press Enter to answer the question.','Type your answer in the bottom bar, then press Enter.','Enter saves a revision. Esc returns to your prompt.'][n];
+}
+document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>showView(i));
+const palette=document.querySelector('#palette'), input=document.querySelector('#search');
+const list=document.querySelector('#results'), empty=document.querySelector('#empty');
+const commands=[
+ ...fonts.map(({name,slug},i)=>({name,slug,kind:'Font',apply:()=>selectFont(i),chosen:()=>typeface===i,face:i})),
+ ...data.map(({name,slug},i)=>({name,slug,kind:'Theme',apply:()=>selectTheme(i),chosen:()=>selected===i})),
+ ...Array.from(document.querySelectorAll('nav button'),(b,i)=>({name:b.textContent,kind:'Screen',apply:()=>showView(i),chosen:()=>view===i}))
+];
+let filtered=[], focusIndex=0;
+function highlight(n,preview=false){
+ if(!filtered.length){input.removeAttribute('aria-activedescendant');return}
+ focusIndex=(n+filtered.length)%filtered.length;
+ Array.from(list.children).forEach((btn,i)=>btn.setAttribute('aria-selected',String(i===focusIndex)));
+ const btn=list.children[focusIndex];
+ input.setAttribute('aria-activedescendant',btn.id);
+ btn.scrollIntoView({block:'nearest'});
+ document.querySelector('#count').textContent=(focusIndex+1)+' / '+filtered.length;
+ if(preview) filtered[focusIndex].apply();
+}
+function renderMenu(){
+ const words=input.value.trim().toLowerCase().split(/\s+/);
+ filtered=commands.filter(c=>{
+  const slug=c.slug||'';
+  const searchable=[c.name,c.kind+'s',slug,slug.replaceAll('-','')].join(' ').toLowerCase();
+  return words.every(w=>searchable.includes(w));
+ });
+ list.replaceChildren(); empty.hidden=filtered.length!==0;
+ document.querySelector('#count').textContent='0 / 0';
+ filtered.forEach((c,i)=>{
+  const btn=document.createElement('button');btn.id='command-'+i;btn.role='option';btn.tabIndex=-1;
+  const kind=document.createElement('small');kind.textContent=c.kind;
+  const name=document.createElement('span');name.textContent=c.name;
+  if(c.kind==='Font')name.style.fontFamily='archsh-'+c.face+',monospace';
+  const marker=document.createElement('i');marker.textContent=c.chosen()?'Current':c.kind==='Font'?'0O 1lI':'';
+  btn.append(kind,name,marker);
+  btn.onclick=()=>{c.apply();palette.close()};
+  list.append(btn);
+ });
+ highlight(0);
+}
+function openMenu(){
+ const original=[typeface,selected,view,document.querySelector('#command').textContent];
+ palette.oncancel=()=>{
+  selectFont(original[0]);selectTheme(original[1]);showView(original[2]);
+  document.querySelector('#command').textContent=original[3];
+ };
+ input.value='';palette.showModal();renderMenu();input.focus();
+}
+document.querySelector('#open').onclick=openMenu;
+input.oninput=renderMenu;
+palette.addEventListener('click',e=>{if(e.target===palette){palette.oncancel();palette.close()}});
+window.addEventListener('keydown',e=>{
+ if(e.altKey||e.metaKey||e.isComposing)return;
+ if((e.ctrlKey && e.key.toLowerCase()==='p')||(!palette.open&&e.key===':')){
+  e.preventDefault();
+  if(palette.open){palette.oncancel();palette.close()}else openMenu();
+  return;
+ }
+ if(e.ctrlKey)return;
+ if(palette.open){
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+   e.preventDefault();highlight(focusIndex+(e.key==='ArrowDown'?1:-1),true);
+  }else if(e.key==='Enter'&&filtered.length){
+   e.preventDefault();filtered[focusIndex].apply();palette.close();
+  }
+  return;
+ }
+ if(/^[0-9]$/.test(e.key))selectTheme((Number(e.key)+9)%10);
+ if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();selectTheme((selected+(e.key==='ArrowDown'?1:9))%10)}
+});
+selectFont(0);selectTheme(0);showView(0)
+</script><script>
+// Keep box drawing on the terminal grid when a fallback font uses double-width glyphs.
+const grid={'╭':'rd','╮':'ld','╯':'lu','╰':'ru','│':'ud','─':'lr','┏':'rd','┓':'ld','┛':'lu','┗':'ru','┃':'ud','━':'lr','╔':'rd','╗':'ld','╝':'lu','╚':'ru','║':'ud','═':'lr'};
+const ends={l:[0,10],r:[10,10],u:[5,0],d:[5,20]};
+const ns='http://www.w3.org/2000/svg';
+function box(char) {
+ const el=document.createElementNS(ns,'svg');
+ el.setAttribute('viewBox','0 0 10 20');el.setAttribute('preserveAspectRatio','none');
+ el.style.cssText='display:inline-block;width:1ch;height:1.19em;overflow:visible;vertical-align:top';
+ const lines=grid[char], point=([x,y])=>x+' '+y, [u,v]=lines.split('').map(side=>ends[side]);
+ const paths=[];
+ if('╔╗╝╚║═'.includes(char)){
+  for(const n of [-1.4,1.4]){
+   const x=5+n,y=10+n*(('╮╯'.includes(char)||'╗╚'.includes(char))?-1:1);
+   const shift=([a,b])=>[a===5?x:a,b===10?y:b];
+   paths.push('M'+point(shift(u))+' L'+x+' '+y+' L'+point(shift(v)));
+  }
+ }else if('╭╮╯╰'.includes(char)){
+  paths.push('M'+point(u)+' Q5 10 5 '+(v[1]===0?5:15)+' L'+point(v));
+ }else{paths.push('M'+point(u)+' L5 10 L'+point(v))}
+ const path=document.createElementNS(ns,'path');
+ path.setAttribute('d',paths.join(' '));path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');
+ path.setAttribute('stroke-width','┏┓┛┗┃━'.includes(char)?'2.2':'1.1');path.setAttribute('stroke-linecap','square');
+ el.append(path);return el
+}
+for(const span of document.querySelectorAll('pre span')){
+ const chars=Array.from(span.textContent);
+ span.style.width=chars.length+'ch';
+ if(!chars.some(c=>grid[c]))continue;
+ span.replaceChildren(...chars.map(c=>grid[c]?box(c):document.createTextNode(c)));
+}
+</script>
+</html>

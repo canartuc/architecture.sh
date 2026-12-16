@@ -1,11 +1,13 @@
 """Synchronize control requests against fake provider events and check durable state."""
 
 import json
+import signal
+import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from e2e import Project
+from e2e import Project, exe
 
 p = Project(object_format="sha256")
 try:
@@ -21,13 +23,41 @@ try:
         (p.log.parent / "moved").touch()
         assert "HEAD changed while planning" in result.result()
     assert json.loads(p.run("list")) == []
+    # A signal stops a turn in flight and its provider process. The message
+    # tells a requested stop from a passed time limit.
+    p.env["FIXTURE"] = "slowplan"
+    p.log.write_text("")
+    turn = subprocess.Popen(
+        [exe, "plan", "claude", "Stop me"],
+        cwd=p.repo,
+        env=p.env,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    deadline = time.monotonic() + 12
+    while not p.log.read_text().strip():
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    asked = time.monotonic()
+    turn.send_signal(signal.SIGTERM)
+    _, err = turn.communicate(timeout=8)
+    assert turn.returncode != 0 and time.monotonic() - asked < 5
+    assert err.strip().endswith("Interrupted") and "imed out" not in err, err
+    assert json.loads(p.run("list")) == []
     for case in ["badwait", "sensitive", "pause-during", "sleep", "newhead"]:
         p.env["FIXTURE"] = case
         p.log.write_text("")
         key = p.run("plan", "claude", "Control").strip()
         if case in ["badwait", "sensitive"]:
             p.approve(key)
-            assert p.state(key)["phase"] == "Blocked"
+            state = p.state(key)
+            assert state["phase"] == "Blocked"
+            # The dropped reply is named by kind and never repeated.
+            if case == "sensitive":
+                assert "it holds a value that looks like a secret" in state["events"][-1]
+                assert "hidden" not in json.dumps(state)
             continue
 
         def race(case=case, key=key):
@@ -60,6 +90,27 @@ try:
             assert r["tasks"]["design"]["status"] == "Unknown"
         if case == "pause-during":
             assert r["tasks"]["design"]["turns"] == 0
+    # A pause that lands while the architect reads a question leaves it unread.
+    # The architect then answers it when the run continues.
+    p.env["FIXTURE"] = "pause-inbox"
+    key = p.run("plan", "claude", "Pause with a question").strip()
+
+    def pause_while_reading(key=key):
+        deadline = time.monotonic() + 30
+        while not (p.log.parent / "reading").exists():
+            assert time.monotonic() < deadline, "missing coordination"
+            time.sleep(0.04)
+        p.run("pause", key)
+
+    runner = threading.Thread(target=pause_while_reading)
+    runner.start()
+    p.approve(key)
+    runner.join(5)
+    r = p.state(key)
+    assert r["phase"] == "Paused" and not r["messages"][0]["delivered"], r["events"]
+    p.run("continue", key)
+    r = p.state(key)
+    assert r["phase"] == "Ready" and r["messages"][0]["resolved"], r["events"]
     p.env["FIXTURE"] = "single"
     key = p.run("plan", "claude", "Single").strip()
     data = json.loads(p.run("export", key))

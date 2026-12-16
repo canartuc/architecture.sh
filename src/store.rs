@@ -10,7 +10,10 @@ use std::{
 
 pub fn home() -> Result<PathBuf> {
     if let Some(p) = std::env::var_os("ARCHSH_HOME") {
-        return Ok(p.into());
+        let path = PathBuf::from(p);
+        // The dashboard, its runner and the CLI can start in different folders.
+        ensure!(path.is_absolute(), "ARCHSH_HOME must be an absolute path");
+        return Ok(path);
     }
     Ok(
         PathBuf::from(std::env::var_os("HOME").context("HOME is unset")?)
@@ -55,7 +58,9 @@ impl Store {
         Ok(Self { db, dir })
     }
     pub fn list(&self) -> Result<Vec<(String, u32, String)>> {
-        let mut q=self.db.prepare("SELECT id,rev,json_extract(state,'$.plan.feature') FROM revisions ORDER BY updated DESC,rowid DESC LIMIT 100")?;
+        // Recent revisions, and always the current one of every feature. A
+        // feature with many revisions must not push the others out of sight.
+        let mut q=self.db.prepare("SELECT id,rev,json_extract(state,'$.plan.feature') FROM revisions AS r WHERE rev=(SELECT MAX(rev) FROM revisions WHERE id=r.id) OR rowid IN (SELECT rowid FROM revisions ORDER BY updated DESC,rowid DESC LIMIT 100) ORDER BY updated DESC,rowid DESC")?;
         Ok(q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?)
     }
@@ -63,6 +68,9 @@ impl Store {
         read(&self.db, id, rev)
     }
     pub fn insert(&mut self, r: &Run) -> Result<()> {
+        self.insert_after(r, None)
+    }
+    pub fn insert_after(&mut self, r: &Run, prior: Option<&Run>) -> Result<()> {
         r.plan.validate()?;
         let tx = self
             .db
@@ -78,6 +86,12 @@ impl Store {
         );
         if latest != 0 {
             let mut old = read(&tx, &r.id, None)?;
+            if let Some(expected) = prior {
+                ensure!(
+                    old.phase == expected.phase && old.digest() == expected.digest(),
+                    "Run changed while revising. Reopen the current plan."
+                );
+            }
             ensure!(
                 !old.tasks.values().any(|t| t.status == Status::Running),
                 "Pause and wait for active attempts"

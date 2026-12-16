@@ -17,28 +17,63 @@ pub fn clean(s: &str) -> String {
     static SECRET: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(r#"(?i)(?:(?-u:\b)bearer\s+|(?:password|api[_-]?key|token|secret)["']?\s*[:=]\s*|(?-u:\b)sk-|(?-u:\b)gh[pousr]_|(?-u:\b)github_pat_)(?:"[^"\n]*"|'[^'\n]*'|[^\s,;]+)"#).unwrap()
     });
+    // Bidirectional overrides reorder what a reviewer sees. Tag characters and
+    // supplementary variation selectors are invisible and can carry hidden text.
     SECRET
         .replace_all(s, "[redacted]")
         .chars()
-        .filter(|&c| {
-            c == '\n'
-                || (!c.is_control() && !matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
-        })
+        .filter(|&c| visible(c))
         .collect()
 }
+fn visible(c: char) -> bool {
+    c == '\n'
+        || (!c.is_control()
+            && !matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'|'\u{e0000}'..='\u{e0fff}'))
+}
+/// Text for a terminal. `clean` removes tabs with the other controls, so keep
+/// indentation as spaces.
+pub fn printable(s: &str) -> String {
+    clean(&s.replace('\t', "    "))
+}
 pub fn public(s: &str) -> bool {
+    flaw(s).is_empty()
+}
+/// What keeps a text from being public. Empty for a public text. The answer
+/// names the kind of content and never repeats it.
+pub fn flaw(s: &str) -> &'static str {
     let lowercase = s.to_lowercase();
-    clean(s) == s
-        && ![
-            "<think",
-            "<analysis",
-            "private reasoning",
-            "chain of thought",
-            "-----begin ",
-            "raw transcript",
-        ]
-        .iter()
-        .any(|t| lowercase.contains(t))
+    let markers = [
+        "<think",
+        "<analysis",
+        "private reasoning",
+        "chain of thought",
+        "-----begin ",
+        "raw transcript",
+    ];
+    if markers.iter().any(|t| lowercase.contains(t)) {
+        "a marker of hidden reasoning, a key block or a raw transcript"
+    } else if !s.chars().all(visible) {
+        "a tab, another control character or an invisible character"
+    } else if clean(s) != s {
+        "a value that looks like a secret"
+    } else {
+        ""
+    }
+}
+/// Check every string of a value as written. JSON escapes would hide control
+/// characters from `public`.
+fn public_strings(v: &serde_json::Value) -> bool {
+    match v {
+        serde_json::Value::String(s) => public(s),
+        serde_json::Value::Array(list) => list.iter().all(public_strings),
+        serde_json::Value::Object(map) => map.values().all(public_strings),
+        _ => true,
+    }
+}
+/// A budget that fits most plans: a turn for each assignment, one to dispatch
+/// it and one to spare.
+pub fn default_turns(jobs: usize) -> u32 {
+    jobs.saturating_mul(3).clamp(48, 256) as u32
 }
 /// Preserve indentation, but never send a partial or sanitized copy for replacement.
 pub fn shareable_file(text: &str) -> bool {
@@ -175,7 +210,7 @@ pub fn skills() -> Vec<Skill> {
     })
     .collect()
 }
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Part {
     pub id: String,
@@ -183,14 +218,14 @@ pub struct Part {
     pub name: String,
     pub purpose: String,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Edge {
     pub from: String,
     pub to: String,
     pub relation: String,
 }
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Job {
     pub id: String,
@@ -226,6 +261,28 @@ pub struct PlanningRecord {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ChangeRequest {
+    pub text: String,
+    pub part: Option<String>,
+    pub assignment: Option<String>,
+}
+impl ChangeRequest {
+    pub fn new(text: &str, focus: Option<&Job>) -> Result<Self> {
+        let text = text.trim();
+        ensure!(!text.is_empty(), "Describe your requested changes");
+        ensure!(
+            text.len() <= 4096 && public(text),
+            "Sensitive or oversized change request"
+        );
+        Ok(Self {
+            text: text.into(),
+            part: focus.map(|j| j.part.clone()),
+            assignment: focus.map(|j| j.id.clone()),
+        })
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Plan {
     pub feature: String,
     pub base: String,
@@ -241,6 +298,8 @@ pub struct Plan {
     pub original: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub planned_with: Option<PlanningRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change_request: Option<ChangeRequest>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct Capabilities {
@@ -250,10 +309,39 @@ pub struct Capabilities {
     pub native_plan: bool,
 }
 impl Plan {
+    /// The fewest turns that can finish the plan, or nothing for a cycle.
+    /// Each assignment takes a turn. The architect dispatches at most two
+    /// per turn, never ahead of a prerequisite, then summarizes once.
+    fn least_turns(&self) -> Option<u32> {
+        let jobs = &self.proposal.jobs;
+        // The longest chain of prerequisites that ends at each assignment.
+        let mut depth: BTreeMap<&str, u32> = BTreeMap::new();
+        while depth.len() < jobs.len() {
+            let prev = depth.len();
+            for j in jobs {
+                let mut needs = j.needs.iter().map(|n| depth.get(n.as_str()));
+                if let Some(below) = needs.try_fold(0, |deep, d| Some(deep.max(*d?))) {
+                    depth.insert(&j.id, below + 1);
+                }
+            }
+            if prev == depth.len() {
+                return None;
+            }
+        }
+        let waves = depth.values().copied().max().unwrap_or(0);
+        let waves = waves.max(jobs.len().div_ceil(2) as u32);
+        Some(jobs.len() as u32 + waves + 1)
+    }
     pub fn inherit_preferences(&mut self, prior: &Plan) {
         self.template.clone_from(&prior.template);
         self.max_messages = prior.max_messages;
-        self.max_turns = prior.max_turns;
+        // A default follows the size of the plan. An explicit budget stays
+        // while it still covers the plan, so a larger revision can be saved.
+        if prior.max_turns != default_turns(prior.proposal.jobs.len())
+            && self.least_turns().is_some_and(|n| prior.max_turns >= n)
+        {
+            self.max_turns = prior.max_turns;
+        }
         self.denied = prior
             .denied
             .iter()
@@ -275,6 +363,7 @@ impl Plan {
     }
     pub fn new(feature: String, base: String, architect: Settings, proposal: Proposal) -> Self {
         let original = proposal.plan.clone();
+        let max_turns = default_turns(proposal.jobs.len());
         let mut p = Self {
             feature,
             base,
@@ -285,10 +374,11 @@ impl Plan {
             skills: BTreeMap::new(),
             denied: vec![],
             max_messages: 48,
-            max_turns: 48,
+            max_turns,
             capabilities: BTreeMap::new(),
             original,
             planned_with: None,
+            change_request: None,
         };
         p.sync();
         p
@@ -354,6 +444,14 @@ impl Plan {
             !self.feature.trim().is_empty() && self.feature.len() <= 4096 && public(&self.feature),
             "Enter a feature without secrets"
         );
+        if let Some(request) = &self.change_request {
+            ChangeRequest::new(&request.text, None)?;
+            ensure!(
+                request.part.as_deref().is_none_or(id)
+                    && request.assignment.as_deref().is_none_or(id),
+                "Invalid revision target"
+            );
+        }
         ensure!(
             [40, 64].contains(&self.base.len()) && self.base.bytes().all(|v| v.is_ascii_hexdigit()),
             "Invalid base revision"
@@ -362,12 +460,15 @@ impl Plan {
             !p.plan.trim().is_empty()
                 && (1..=24).contains(&p.parts.len())
                 && (1..=48).contains(&p.jobs.len())
-                && p.edges.len() <= 96,
+                && p.edges.len() <= 96
+                // An answer travels with its question in one change request.
+                && p.questions.iter().all(|q| q.len() <= 2048),
             "Incomplete or oversized plan"
         );
         ensure!(
             serde_json::to_vec(self)?.len() <= 2_000_000
                 && public(&serde_json::to_string(p)?)
+                && public_strings(&serde_json::to_value(p)?)
                 && public(&self.original)
                 && public(&p.plan),
             "Oversized or sensitive proposal"
@@ -462,16 +563,12 @@ impl Plan {
                 seen.insert(folded);
             }
         }
-        let mut done = BTreeSet::new();
-        while done.len() < p.jobs.len() {
-            let prev = done.len();
-            for j in &p.jobs {
-                if j.needs.iter().all(|n| done.contains(n)) {
-                    done.insert(j.id.clone());
-                }
-            }
-            ensure!(prev < done.len(), "Execution cycle");
-        }
+        let needed = self.least_turns().context("Execution cycle")?;
+        ensure!(
+            self.max_turns >= needed,
+            "This plan needs at least {needed} turns. Raise max_turns from {}.",
+            self.max_turns
+        );
         // A reviewer must see the writer's commit, never an older copy of
         // the same path from the base tree. Apply this to shared reads too.
         for writer in p.jobs.iter().filter(|j| j.writes) {
@@ -591,6 +688,13 @@ impl Plan {
             self.max_messages,
             self.max_turns
         );
+        if let Some(request) = &self.change_request {
+            s += &format!(
+                "Change request · {} · {}\n",
+                request.assignment.as_deref().unwrap_or("whole flow"),
+                request.text
+            );
+        }
         if let Some(record) = &self.planned_with {
             s += &format!(
                 "Planner requested {} · reported {} · {} reported tokens\n",

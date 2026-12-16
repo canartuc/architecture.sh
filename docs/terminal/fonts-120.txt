@@ -1,0 +1,36 @@
+ architecture.sh   /   Markdown review brief                                              DEMO · r1 · Review
+
+ ARCHITECT                      │ g Architecture  o Order  p Plan  M Messages  ! Questions
+   Claude Code                  │
+                                │   ╭───────────────────────────────╮               ╭───────────────────────────────╮
+   DESIGN                       │   │       1 Brief template        │   sections    │       2 Change summary        │
+   Brief template               │   │            Design             │──────────────▶│           Analysis            │
+    Design    claude ⏳ Pending │   │            claude             │               │        claude + codex         │
+   ANALYSIS                     │   ╰───────────────────────────────╯               ╰───────────────────────────────╯
+   Change summary             ╭──────────────────────────────────────────────────────────╮     ▲    │    Markdown
+    Build     claude ⏳ Pendin│ Font preference                                          │─────┘    │
+    Review    codex  ⏳ Pendin│                                                          │          │
+   DELIVERY                   │ › 1 JetBrains Mono Nerd Font default                     │          │
+   Brief assembly             │   2 Fira Code Nerd Font                                  │          ▼
+    Build     codex  ⏳ Pendin│   3 CaskaydiaCove Nerd Font                              │──────────────────────────╮
+   REVIEW                     │   4 JetBrains Mono                                       │  3 Brief assembly        │
+   Evidence check             │   5 Fira Code                                            │      Delivery            │
+    Security  codex  ⏳ Pendin│   6 Cascadia Code                                        │        codex             │
+    Sign-off  claude ⏳ Pendin│   7 IBM Plex Mono                                        │──────────────────────────╯
+                              │   0 Use terminal font                                    │
+                              │                                                          │. Link claims to tests and
+                              │ i install for this user                                  │
+                              │ Profile font · JetBrainsMono Nerd Font                   │ unknown
+                              │ Your terminal controls the live font.                    │
+                              │                                                          │
+                              │ ↑/↓ choose    Enter save    Esc cancel                   │
+                              ╰──────────────────────────────────────────────────────────╯
+                                │
+                                │
+                                │
+                                │
+  Claude Code  ·  Architect  ·  offline  ·  turn 0 ────────────────────────────────────────────────────────────────────
+ › R Revise with AI   ·   try a sample change offline
+
+ 1–9 part   ↑/↓ agent   ←/→ history   R revise   a approve
+ Ctrl+P commands   / prompt   ! questions   M messages   ? keys   q detach

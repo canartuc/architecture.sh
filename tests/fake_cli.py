@@ -33,11 +33,17 @@ if "--help" in args and case == "old":
     sys.exit()
 if "--help" in args:
     print(
-        "--print --json-schema --restricted --strict-mcp-config --tools --disable-slash-commands --permission-mode plan --output-schema --ignore-user-config --sandbox read-only --json"
+        "--print --json-schema --restricted --strict-mcp-config --tools --disable-slash-commands --allowedTools --permission-mode dontAsk plan --output-schema --ignore-user-config --sandbox read-only --json"
     )
     sys.exit()
 if args == ["login", "status"] and case == "api":
     print("API key")
+    sys.exit()
+FEATURES = "apps plugins hooks shell_tool unified_exec multi_agent multi_agent_v2 image_generation view_image".split()
+if args == ["features", "list"]:
+    # The real CLI prints one name per line with its stage and state.
+    for name in FEATURES[: -1 if case == "nofeature" else None]:
+        print(f"{name:40} stable             true")
     sys.exit()
 if args == ["login", "status"]:
     print("Logged in using ChatGPT")
@@ -73,9 +79,19 @@ if "--input-format" in args:
                 "response": {
                     "models": [
                         {
+                            "value": "default",
+                            "resolvedModel": "claude-test",
+                            "supportedEffortLevels": ["high"],
+                        },
+                        {
                             "value": "claude-test",
                             "supportedEffortLevels": ["high", "max"],
-                        }
+                        },
+                        {
+                            "value": "next",
+                            "resolvedModel": "claude-test-next",
+                            "supportedEffortLevels": ["low"],
+                        },
                     ]
                 }
             },
@@ -90,7 +106,14 @@ if cli == "codex":
     assert (
         args[args.index("--sandbox") + 1] == "read-only"
         and "--ignore-user-config" in args
+        and [args[i + 1] for i, a in enumerate(args) if a == "--disable"] == FEATURES
+        and "agents.enabled=false" in args
     )
+    # Nobody approves a tool call in exec mode. A worker's bridge is approved
+    # up front, and the architect has no bridge.
+    approved = 'mcp_servers.archsh.default_tools_approval_mode="approve"' in args
+    assert approved == (payload["mode"] == "work")
+    assert approved == any(a.startswith("mcp_servers.archsh.command=") for a in args)
     spec = json.loads(P(args[args.index("--output-schema") + 1]).read_text())
 else:
     assert (
@@ -98,6 +121,13 @@ else:
         and "--strict-mcp-config" in args
         and args[args.index("--tools") + 1] == ""
     )
+    # Only planning runs with plan permissions. A model in plan mode refuses
+    # to return edits or to dispatch. Nothing is allowed but a worker's bridge.
+    worker = mode == "work"
+    planning = mode == "plan"
+    assert args[args.index("--permission-mode") + 1] == ("plan" if planning else "dontAsk")
+    assert ("--allowedTools" in args) == ("--mcp-config" in args) == worker
+    assert not worker or args[args.index("--allowedTools") + 1] == "mcp__archsh"
     spec = json.loads(args[args.index("--json-schema") + 1])
 assert spec["additionalProperties"] == False
 assert '"uint64"' not in json.dumps(spec) and '"minimum"' not in json.dumps(spec)
@@ -128,6 +158,12 @@ if case == "flood":
     sys.exit()
 if mode == "plan":
     assert not os.environ.get("ARCHSH_MESSAGE_SOCKET")
+    # The validator refuses a part without a job, so the architect is told.
+    assert "Every part needs a name, a slice, a purpose and at least one job" in payload["instructions"]
+    assert "An edge joins two part IDs" in payload["instructions"]
+    assert "write only checks that a job can decide by reading" in payload["instructions"]
+    assert "withheld names further files whose content is not shared" in payload["instructions"]
+    assert not set(payload["withheld"]) & set(payload["paths"])
     result = json.loads(P(os.environ["ARCHSH_SAMPLE"]).read_text())
     if case == "single":
         result["jobs"] = result["jobs"][:1]
@@ -139,6 +175,21 @@ if mode == "plan":
         result.pop("plan")
     if case == "questions":
         result["questions"] = ["Which base?"]
+    if "change_request" in payload:
+        assert "revision_instructions" in payload and "previous_proposal" in payload
+        result = payload["previous_proposal"]
+        request = payload["change_request"]
+        if case == "ask":
+            assert request == {
+                "text": "change scope",
+                "part": "template",
+                "assignment": "design",
+            }
+            result["jobs"][1]["needs"].append("assemble")
+        elif case == "questions":
+            assert "Which base?" in request["text"] and "main" in request["text"]
+            result["questions"] = []
+            result["plan"] += " Use main as the base."
     if case == "reverse":
         for j in result["jobs"]:
             j["cli"] = "codex" if j["cli"] == "claude" else "claude"
@@ -146,6 +197,10 @@ if mode == "plan":
         for j in result["jobs"]:
             j["cli"] = "codex"
 elif mode == "coordinate":
+    assert "minItems" not in json.dumps(spec)
+    # The engine rejects a reply that mixes kinds, so the architect is told.
+    assert "Never mix these kinds in one reply." in payload["instructions"]
+    assert "assignment holds one ID and nothing else" in payload["instructions"]
     if case in ["pause-during", "newhead"]:
         time.sleep(2)
     result = {
@@ -194,7 +249,13 @@ elif mode == "coordinate":
     if case == "escalate" and len(payload["discussion"]) == 1:
         assert payload["discussion"][0]["escalated"] == 1
         result["actions"] = []
-    if case == "ask-lead" and payload["inbox"]:
+    if case == "pause-inbox" and payload["inbox"]:
+        # Give the test time to pause while this question is being read.
+        reading = log.parent / "reading"
+        if not reading.exists():
+            reading.touch()
+            time.sleep(2)
+    if case in ["ask-lead", "pause-inbox"] and payload["inbox"]:
         assert payload["inbox"][0]["from"] == "design"
         result.update(
             actions=[],
@@ -213,7 +274,25 @@ elif mode == "coordinate":
 elif mode == "work":
     assert payload["assignment"]["cli"] == cli
     assert len(payload["skills"]) == 2
+    # A job sees what each writing prerequisite changed, as its exact patch.
+    # A prerequisite that only read has no entry.
+    changes = payload["changes"]
+    assert set(changes) <= set(payload["assignment"]["needs"])
+    assert all(patch.startswith("diff --git a/") for patch in changes.values())
+    if not case.startswith("export-"):
+        writers = {"design", "write", "assemble"}
+        needs = payload["assignment"]["needs"]
+        assert sorted(changes) == sorted(writers.intersection(needs)), job
+        for name, patch in changes.items():
+            assert f"+# {name}\n" in patch
     checks = payload["assignment"]["checks"]
+    # The reply schema holds a worker to one result for each requested check.
+    bounds = spec["properties"]["checks"]
+    assert bounds["minItems"] == bounds["maxItems"] == len(checks)
+    # The rule for check results names the number this job expects.
+    assert f"The length of assignment.checks is {len(checks)}." in payload["instructions"]
+    assert "never an excerpt, a patch or a placeholder" in payload["instructions"]
+    assert "Address a message to the id of an entry in recipients" in payload["instructions"]
     result = {
         "passed": True,
         "evidence": "Fixture checked " + job,
@@ -233,6 +312,8 @@ elif mode == "work":
             result["edits"][0]["content"] = source[job]
         if job == "inspect":
             assert payload["files"]["writer.py"] == source["write"] and cli == "codex"
+            added = [l[1:] for l in changes["write"].splitlines() if l[:1] == "+"]
+            assert all(l in added for l in source["write"].splitlines())
             if "if row['visible']" not in source["write"]:
                 result.update(
                     passed=False, evidence="Writer omitted the visibility check"
@@ -256,12 +337,10 @@ elif mode == "work":
         result["evidence"] = "secret=hidden"
     if (
         job == "design"
-        and case in ["ask", "escalate", "ask-lead"]
+        and case in ["ask", "escalate", "ask-lead", "pause-inbox"]
         and not payload["inbox"]
     ):
-        recipient = {"ask": "human", "escalate": "signoff", "ask-lead": "architect"}[
-            case
-        ]
+        recipient = {"ask": "human", "escalate": "signoff"}.get(case, "architect")
         result.update(
             waiting=True,
             edits=[],
@@ -277,7 +356,11 @@ elif mode == "work":
                 }
             ],
         )
-    if job == "design" and case in ["ask", "escalate", "ask-lead"] and payload["inbox"]:
+    if (
+        job == "design"
+        and case in ["ask", "escalate", "ask-lead", "pause-inbox"]
+        and payload["inbox"]
+    ):
         assert any(
             m["request"]["body"] == "main" and m["request"]["kind"] == "answer"
             for m in payload["inbox"]

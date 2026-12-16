@@ -1,0 +1,24 @@
+ architecture.sh   /   Markdown review brief      DEMO · r1 · Running
+
+ g Architecture  o Order  p Plan  M Messages  ! Questions      1 open · !
+
+ Question #3   ·   Claude Code   ·   write
+
+ Should the summary compare against main or the last release?
+
+ Requested answer   Comparison base
+
+ Evidence   None
+
+
+
+
+
+
+
+
+  Reply to write · question #3 · Enter to send ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ › ▏Type your answer here
+ Your reply will be attached to this question.
+ Enter send answer   Esc keep draft   Ctrl-U clear   PgUp/Dn read question
+ ←/→ move cursor   Home/End jump   Ctrl+P commands

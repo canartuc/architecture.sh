@@ -41,59 +41,190 @@ pub fn command(dir: &Path, args: &[&str]) -> Result<String> {
     Ok(run(&mut git(dir, args), b"", 60)?.trim_end().into())
 }
 pub fn root() -> Result<PathBuf> {
-    let path = PathBuf::from(
-        command(Path::new("."), &["rev-parse", "--show-toplevel"])
-            .context("Open a Git repository with a commit, or use archsh demo")?,
-    );
-    path.canonicalize()
+    let mut cmd = git(Path::new("."), &["rev-parse", "--show-toplevel"]);
+    let out = run(&mut cmd, b"", 60)
+        .context("Open a Git repository with a commit, or use archsh demo")?;
+    // A directory name can end in whitespace. Remove only Git's own newline.
+    PathBuf::from(out.strip_suffix('\n').unwrap_or(&out))
+        .canonicalize()
         .context("Cannot locate the repository directory")
 }
 pub fn head(dir: &Path) -> Result<String> {
     command(dir, &["rev-parse", "--verify", "HEAD^{commit}"])
 }
-pub fn snapshot(repo: &Path, base: &str, paths: &[String]) -> Result<BTreeMap<String, String>> {
-    let mut files = BTreeMap::new();
-    let mut left = 96000usize;
-    let planning = paths.is_empty();
+/// Committed blobs in request order, read by one Git process.
+fn blobs(repo: &Path, base: &str, wanted: &[(&str, usize)]) -> Result<Vec<Vec<u8>>> {
+    let request: String = wanted
+        .iter()
+        .map(|(p, _)| format!("{base}:{p}\n"))
+        .collect();
+    let cap = wanted.iter().map(|(_, size)| size + 128).sum();
+    let out = invoke(
+        &mut git(repo, &["cat-file", "--batch"]),
+        request.as_bytes(),
+        30,
+        cap,
+    )?;
+    ensure!(out.ok, "Cannot read committed files");
+    let mut rest = &out.stdout[..];
+    let mut list = vec![];
+    for _ in wanted {
+        // Each record is "<object> blob <size>", the bytes, then a newline.
+        let end = rest.iter().position(|b| *b == b'\n');
+        let end = end.context("Incomplete Git object")?;
+        let header = String::from_utf8_lossy(&rest[..end]);
+        let size: usize = header.rsplit(' ').next().unwrap_or_default().parse()?;
+        let body = rest.get(end + 1..end + 1 + size);
+        list.push(body.context("Incomplete Git object")?.to_vec());
+        rest = rest
+            .get(end + 2 + size..)
+            .context("Incomplete Git object")?;
+    }
+    Ok(list)
+}
+/// The entries of a commit, each as mode, type, object and size, a tab and
+/// the path. A name that is not UTF-8 arrives as a lossy copy, which is never
+/// a safe path.
+fn entries(repo: &Path, base: &str, paths: &[String]) -> Result<String> {
     let mut args = vec!["ls-tree", "-rzl", base, "--"];
     args.extend(paths.iter().map(String::as_str));
-    for line in command(repo, &args)?.split_terminator('\0') {
-        let (meta, path) = line.split_once('\t').context("Invalid Git tree record")?;
-        if !meta.starts_with("100")
-            || !safe_path(path)
-            || (!planning && !paths.iter().any(|p| p == path))
-        {
-            ensure!(
-                planning,
-                "Expected safe regular files in scope, found {path}"
-            );
-            continue;
-        }
-        let size = meta.split_whitespace().last().unwrap().parse::<usize>()?;
-        if size > left || size > 32768 || files.len() >= 64 {
-            ensure!(planning, "Input exceeds the worker file budget at {path}");
-            continue;
-        }
-        let output = invoke(
-            &mut git(repo, &["cat-file", "blob", &format!("{base}:{path}")]),
-            b"",
-            10,
-            32768,
-        )?;
-        if let Ok(text) = String::from_utf8(output.stdout)
-            && output.ok
-            && shareable_file(&text)
-        {
-            left -= size;
-            files.insert(path.into(), text);
-        } else {
-            ensure!(
-                planning,
-                "Cannot share binary, private or incomplete input at {path}"
-            );
+    // A large tree is sampled for planning, never refused.
+    let listing = invoke(&mut git(repo, &args), b"", 60, 64 << 20)?;
+    ensure!(listing.ok, "Cannot list {base}: {}", listing.stderr);
+    Ok(String::from_utf8_lossy(&listing.stdout).into_owned())
+}
+/// Read the candidates in order until 64 files or 96,000 bytes are used. A
+/// worker needs every file complete. Planning skips what it cannot share.
+fn contents(
+    repo: &Path,
+    base: &str,
+    wanted: &[(&str, usize)],
+    planning: bool,
+) -> Result<BTreeMap<String, String>> {
+    let mut files = BTreeMap::new();
+    let mut left = 96000usize;
+    // Read in batches so a tree full of small binary files costs a few Git
+    // processes, not one for each file. Planning stops after a bounded sample.
+    let mut batches = wanted.chunks(128).take(32);
+    while files.len() < 64
+        && let Some(batch) = batches.next()
+    {
+        for (&(path, size), blob) in batch.iter().zip(blobs(repo, base, batch)?) {
+            if size > left || files.len() >= 64 {
+                ensure!(planning, "Input exceeds the worker file budget at {path}");
+                continue;
+            }
+            if let Ok(text) = String::from_utf8(blob)
+                && shareable_file(&text)
+            {
+                left -= size;
+                files.insert(path.into(), text);
+            } else {
+                ensure!(
+                    planning,
+                    "Cannot share binary, private or incomplete input at {path}"
+                );
+            }
         }
     }
     Ok(files)
+}
+/// The exact files of one assignment, complete and unmodified.
+pub fn snapshot(repo: &Path, base: &str, paths: &[String]) -> Result<BTreeMap<String, String>> {
+    if paths.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let listing = entries(repo, base, paths)?;
+    let mut wanted = vec![];
+    for line in listing.split_terminator('\0') {
+        let (meta, path) = line.split_once('\t').context("Invalid Git tree record")?;
+        let scoped = meta.starts_with("100") && safe_path(path) && paths.iter().any(|p| p == path);
+        ensure!(scoped, "Expected safe regular files in scope, found {path}");
+        let size = meta.split_whitespace().last().unwrap().parse::<usize>()?;
+        ensure!(
+            size <= 32768,
+            "Input exceeds the worker file budget at {path}"
+        );
+        wanted.push((path, size));
+    }
+    contents(repo, base, &wanted, false)
+}
+/// What planning sees of a commit.
+pub struct Survey {
+    /// Safe regular files with their sizes in bytes. A long list is cut off.
+    /// A file in `withheld` is left out.
+    pub paths: BTreeMap<String, usize>,
+    /// Listed files of a size a job could read, whose content is not shared:
+    /// binary data, a likely secret or a control character.
+    pub withheld: Vec<String>,
+    /// How many such files the commit has.
+    pub total: usize,
+    /// The contents of a sample.
+    pub files: BTreeMap<String, String>,
+}
+/// List the committed files and sample their contents for the architect.
+/// Files that the request names come first, then a README at the top. The
+/// other files take turns by directory, smallest first, so one large file or
+/// an early directory cannot use up the sample.
+pub fn survey(repo: &Path, base: &str, feature: &str) -> Result<Survey> {
+    let listing = entries(repo, base, &[])?;
+    let mut all = vec![];
+    for line in listing.split_terminator('\0') {
+        let (meta, path) = line.split_once('\t').context("Invalid Git tree record")?;
+        if meta.starts_with("100") && safe_path(path) {
+            let size = meta.split_whitespace().last().unwrap().parse::<usize>()?;
+            let dir = path.rsplit_once('/').map_or("", |(dir, _)| dir);
+            all.push((dir, size, path));
+        }
+    }
+    all.sort_unstable();
+    let mut turn = 0;
+    let mut order = vec![];
+    for (i, &(dir, size, path)) in all.iter().enumerate() {
+        turn = if i > 0 && all[i - 1].0 == dir {
+            turn + 1
+        } else {
+            0
+        };
+        let readme = dir.is_empty() && path.to_lowercase().starts_with("readme");
+        let rank = if feature.contains(path) {
+            0
+        } else {
+            2 - usize::from(readme)
+        };
+        order.push((rank, turn, path, size));
+    }
+    order.sort_unstable();
+    let wanted: Vec<_> = order
+        .iter()
+        .filter(|entry| entry.3 <= 32768)
+        .map(|entry| (entry.2, entry.3))
+        .collect();
+    let mut room = 48000usize;
+    let listed = order.iter().take(1000).take_while(|entry| {
+        room = room.saturating_sub(entry.2.len() + 8);
+        room > 0
+    });
+    let mut paths: BTreeMap<String, usize> = listed.map(|e| (e.2.into(), e.3)).collect();
+    // A plan must not depend on a file that no job can receive. Such a job
+    // would stop only after approval, when its input is prepared.
+    let small = paths.iter().filter(|(_, size)| **size <= 32768);
+    let small: Vec<_> = small.map(|(path, size)| (path.as_str(), *size)).collect();
+    let mut withheld = vec![];
+    for batch in small.chunks(128) {
+        for (&(path, _), blob) in batch.iter().zip(blobs(repo, base, batch)?) {
+            if !String::from_utf8(blob).is_ok_and(|text| shareable_file(&text)) {
+                withheld.push(path.to_owned());
+            }
+        }
+    }
+    paths.retain(|path, _| !withheld.contains(path));
+    Ok(Survey {
+        paths,
+        withheld,
+        total: order.len(),
+        files: contents(repo, base, &wanted, true)?,
+    })
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -131,6 +262,8 @@ impl Repo {
                 ],
             )?;
         }
+        // Only the approved commit is needed. A shallow copy also works when
+        // the parent is itself a shallow or partial clone.
         command(
             &self.dir,
             &[
@@ -138,11 +271,14 @@ impl Repo {
                 "--quiet",
                 "--no-tags",
                 "--no-write-fetch-head",
+                "--depth=1",
                 "--",
                 root.to_str().context("Non-UTF8 repo")?,
                 &format!("{}:refs/archsh/base", r.plan.base),
             ],
         )?;
+        let held = command(&self.dir, &["rev-parse", "--verify", "refs/archsh/base"])?;
+        ensure!(held == r.plan.base, "The private store lacks the base");
         Ok(())
     }
     pub fn worktree(&self, key: &str) -> PathBuf {
@@ -284,7 +420,8 @@ impl Repo {
             let path = dir.join(&e.path);
             fs::create_dir_all(path.parent().unwrap())?;
             fs::write(path, e.content.as_bytes())?;
-            command(&dir, &["add", "--", &e.path])?;
+            // The approved scope decides what is written, not an ignore rule.
+            command(&dir, &["add", "--force", "--", &e.path])?;
         }
         command(&dir, &["diff", "--cached", "--check"])?;
         let paths = command(&dir, &["diff", "--cached", "--name-only", "--no-renames"])?;

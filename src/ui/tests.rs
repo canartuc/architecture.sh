@@ -129,6 +129,8 @@ fn drafts_follow_selection() -> Result<()> {
     let mut a = ui();
     a.toggle('c')?;
     assert_eq!(a.settings().cli, Cli::Codex);
+    // The key reports its result, whatever the detail pane has room for.
+    assert!(a.note.starts_with("Codex / default / default · Revision "));
     a.input = Input::Prompt;
     a.entry = "message".into();
     press(&mut a, KeyCode::Backspace)?;
@@ -149,11 +151,19 @@ fn drafts_follow_selection() -> Result<()> {
     a.entry = "stale".into();
     assert!(a.prompt().is_err());
     press(&mut a, KeyCode::Esc)?;
-    a.input = Input::Revision;
-    assert!(scene(&a, 120, 36).contains("Request design changes"));
+    a.begin_revision(false)?;
+    assert!(scene(&a, 120, 36).contains("Revise with AI"));
     a.entry = "Add details".into();
-    a.prompt()?;
-    assert!(a.run.plan.feature.contains("details"));
+    assert!(a.prompt().is_err());
+    press(&mut a, KeyCode::Esc)?;
+    a.begin_revision(false)?;
+    assert_eq!(a.entry, "Add details");
+    let change = ChangeRequest::new(&a.entry, a.job())?;
+    let candidate = crate::demo::suggestion(&a.run, change)?;
+    assert!(candidate.plan.proposal.plan.contains("details"));
+    assert_eq!(candidate.plan.feature, a.run.plan.feature);
+    assert_eq!(candidate.revision, a.run.revision + 1);
+    press(&mut a, KeyCode::Esc)?;
     assert!(a.run.approval.is_empty());
     a.run.approve(&a.run.digest())?;
     a.history(true)?;
@@ -403,5 +413,228 @@ fn edit_unicode_and_scroll_per_agent() -> Result<()> {
     a.run.ack(LEAD, &[1]);
     assert!(a.prompt_history()[0].contains("delivered"));
     assert!(a.title().contains("queue"));
+    Ok(())
+}
+
+#[test]
+fn revision_payload_keeps_the_feature_and_scope_separate() -> Result<()> {
+    let mut a = ui();
+    a.sel = 2;
+    let original = a.run.digest();
+    let request = ChangeRequest::new("  Add a handoff  ", a.job())?;
+    let payload = revision::payload(serde_json::json!({"feature": "original"}), &a.run, &request);
+    assert_eq!(payload["feature"], "original");
+    assert_eq!(payload["change_request"]["text"], "Add a handoff");
+    assert_eq!(payload["change_request"]["part"], "summary");
+    assert_eq!(payload["change_request"]["assignment"], "write");
+    assert_eq!(payload["previous_proposal"]["jobs"][1]["id"], "write");
+    assert!(payload.get("skills").is_none());
+    assert!(ChangeRequest::new("api_key=bad", None).is_err());
+    assert!(ChangeRequest::new(&"a".repeat(4097), None).is_err());
+    assert!(ChangeRequest::new("   ", None).is_err());
+    let mut invalid = a.run.plan.clone();
+    let mut tampered = request.clone();
+    tampered.part = Some("invalid/part".into());
+    invalid.change_request = Some(tampered);
+    assert!(invalid.validate().is_err());
+    let note = crate::demo::suggestion(&a.run, request)?;
+    assert!(note.plan.job("write")?.task.contains("Add a handoff"));
+    assert_eq!(a.run.digest(), original);
+    let next = crate::demo::suggestion(&a.run, ChangeRequest::new(crate::demo::EXAMPLE, None)?)?;
+    assert_eq!(next.plan.skills["handoff"].len(), 2);
+    assert_eq!(next.plan.job("signoff")?.part, "handoff");
+    assert!(next.approval.is_empty());
+    assert!(revision::changes(&a.run.plan, &next.plan).contains("+ Part handoff"));
+    let removed = revision::changes(&next.plan, &a.run.plan);
+    assert!(removed.contains("− Part handoff") && removed.contains("− Link evidence"));
+    let mut plan = a.run.plan.clone();
+    plan.proposal.parts[0].name = "Edited name".into();
+    plan.proposal.jobs[1].id = "rewrite".into();
+    plan.proposal.jobs[3].writes = false;
+    plan.proposal.jobs[4]
+        .checks
+        .push("Check a reference".into());
+    let diff = revision::changes(&a.run.plan, &plan);
+    for text in [
+        "~ Part template",
+        "+ Assignment rewrite",
+        "− Assignment write",
+        "~ assemble · writes",
+        "Check a reference",
+    ] {
+        assert!(diff.contains(text), "{text}: {diff}");
+    }
+    assert!(revision::changes(&plan, &plan).contains("No flow changes"));
+    Ok(())
+}
+
+#[test]
+fn stale_and_unapproved_changes_cannot_start_jobs() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let mut db = Store::open(temp.path())?;
+    let run = sample()?;
+    db.insert(&run)?;
+    let next = crate::demo::suggestion(&run, ChangeRequest::new(crate::demo::EXAMPLE, None)?)?;
+    assert!(next.ready().is_empty());
+    db.change(&run.id, run.revision, |r| r.approve(&r.digest()))?;
+    assert!(engine::revise(&mut db, &run, next.plan).is_err());
+    assert_eq!(db.load(&run.id, None)?.phase, Phase::Running);
+    Ok(())
+}
+
+#[test]
+fn question_selection_keeps_each_reply_attached_to_its_thread() -> Result<()> {
+    let mut a = ui();
+    a.run.approve(&a.run.digest())?;
+    for (from, body) in [("design", "Which title?"), ("write", "Which revision?")] {
+        a.run.send(
+            from,
+            crate::demo::send(HUMAN, from, Kind::Question, body, "choice", 0),
+        )?;
+    }
+    a.switch(View::Questions);
+    a.focus = 1;
+    let screen = scene(&a, 80, 24);
+    assert!(screen.contains("write asks  Which revision?"));
+    let mid = a.focused_question().unwrap().id;
+    a.begin_answer(mid);
+    a.entry = "main".into();
+    press(&mut a, KeyCode::Esc)?;
+    a.focus = 0;
+    a.begin_answer(a.focused_question().unwrap().id);
+    assert!(a.entry.is_empty());
+    a.entry = "Review".into();
+    a.prompt()?;
+    assert_eq!(a.run.messages.last().unwrap().request.reply_to, 1);
+    a.begin_answer(mid);
+    assert_eq!(a.entry, "main");
+    a.run.messages[1]
+        .request
+        .artifacts
+        .push("SUMMARY.md".into());
+    a.view = View::Questions;
+    assert!(scene(&a, 80, 24).contains("SUMMARY.md"));
+    a.run.messages[1].resolved = true;
+    assert!(scene(&a, 80, 24).contains("Question closed"));
+    assert!(a.prompt().is_err());
+    assert_eq!(a.run.messages.len(), 3);
+    Ok(())
+}
+
+#[test]
+fn edits_without_changes_keep_the_revision() -> Result<()> {
+    let mut a = ui();
+    a.replace(a.run.plan.clone())?;
+    a.run.approve(&a.run.digest())?;
+    a.run.phase = Phase::Paused;
+    a.replace(a.run.plan.clone())?;
+    assert_eq!(a.run.revision, 1);
+    assert_eq!(a.note, "No changes · revision kept");
+    let mut plan = a.run.plan.clone();
+    plan.template += "\nReviewed";
+    a.replace(plan)?;
+    assert_eq!(a.run.revision, 2);
+    // An unchanged plan still restarts a run that ended.
+    a.run.phase = Phase::Cancelled;
+    a.replace(a.run.plan.clone())?;
+    assert!(a.run.revision == 3 && a.run.phase == Phase::Review);
+    // The patch on screen belongs to the assignment that was selected.
+    a.view = View::Diff;
+    a.select(1);
+    assert!(a.view == View::Map);
+    Ok(())
+}
+
+#[test]
+fn chords_and_pasted_line_breaks_are_not_text() -> Result<()> {
+    let mut a = ui();
+    a.input = Input::Prompt;
+    a.typing(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL))?;
+    a.typing(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::ALT))?;
+    press(&mut a, KeyCode::Char('x'))?;
+    assert_eq!(a.entry, "x");
+    let text = pasted("add docs review\rbefore sign-off\tnow\r\nplease\n");
+    assert_eq!(text, "add docs review before sign-off now please ");
+    Ok(())
+}
+
+#[test]
+fn the_selected_message_stays_on_screen() -> Result<()> {
+    let mut a = ui();
+    a.run.approve(&a.run.digest())?;
+    for i in 0..8 {
+        a.run.human("design", format!("Note {i}"), 0)?;
+    }
+    a.view = View::Messages;
+    a.focus = 7;
+    assert!(scene(&a, 80, 24).contains("› #8"));
+    Ok(())
+}
+
+#[test]
+fn states_carry_marks_and_a_running_turn_moves() -> Result<()> {
+    let marks = [
+        ("Pending", "⏳"),
+        ("Running", "🏃"),
+        ("Waiting", "💬"),
+        ("Passed", "✅"),
+        ("Failed", "❌"),
+        ("Unknown", "❓"),
+        ("YOU", "🙋"),
+        ("Needs you", "🙋"),
+    ];
+    for (state, mark) in marks {
+        assert_eq!(marked(state, false), format!("{mark} {state}"));
+    }
+    assert_eq!(marked("Running", true), "🚶 Running");
+    assert_eq!(marked("claude + codex", true), "claude + codex");
+    let mut a = ui();
+    let still = scene(&a, 120, 36);
+    assert!(!a.moving() && still.contains("⏳") && !still.contains("🏃"));
+    a.run.tasks.get_mut("write").unwrap().status = Status::Running;
+    a.run.tasks.get_mut(LEAD).unwrap().status = Status::Running;
+    a.sel = 2;
+    assert!(a.moving() && a.key() == "write");
+    // The architect, the assignment, its part and its details all move.
+    assert_eq!(scene(&a, 120, 36).matches("🏃").count(), 4);
+    a.beat = true;
+    let step = scene(&a, 120, 36);
+    assert_eq!(step.matches("🚶").count(), 4);
+    assert!(!step.contains("🏃"));
+    // A live project names the running turn in the status line.
+    assert!(a.title().contains("offline"));
+    a.root = Some(PathBuf::from("fixture"));
+    assert!(a.title().contains("·  running  ·"));
+    // An earlier revision is history. Nothing in it is at work.
+    a.archived = true;
+    assert!(!a.moving() && a.title().contains("archive"));
+    assert_eq!(scene(&a, 120, 36).matches("🚶").count(), 3);
+    // The architect shows what planning reported until a turn reports again.
+    let mut a = ui();
+    let record = |model: &str| PlanningRecord {
+        requested: a.run.plan.architect.clone(),
+        reported: model.into(),
+        tokens: 0,
+        session: String::new(),
+        base: String::new(),
+    };
+    a.run.plan.planned_with = Some(record("claude-test / unknown"));
+    assert!(scene(&a, 120, 36).contains("Reported claude-test / unknown"));
+    a.sel = 1;
+    assert!(scene(&a, 120, 36).contains("Reported unknown"));
+    a.sel = 0;
+    a.run.tasks.get_mut(LEAD).unwrap().actual = "claude-next / high".into();
+    assert!(scene(&a, 120, 36).contains("Reported claude-next / high"));
+    // An overlay that starts on the second half of a mark removes the mark.
+    let mut t = Terminal::new(TestBackend::new(12, 3))?;
+    t.draw(|f| {
+        put(f, 3, 1, 9, "✅ ok", normal());
+        put(f, 3, 2, 9, "ok", normal());
+        clear(f, Rect::new(4, 0, 6, 3));
+        clear(f, Rect::new(0, 0, 2, 1));
+    })?;
+    let buffer = t.backend().buffer();
+    assert_eq!(buffer[(3, 1)].symbol(), " ");
+    assert_eq!(buffer[(3, 2)].symbol(), "o");
     Ok(())
 }

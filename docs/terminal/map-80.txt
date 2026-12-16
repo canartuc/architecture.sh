@@ -1,10 +1,10 @@
  architecture.sh   /   Markdown review brief      DEMO · r1 · Running
 
- g Architecture  o Order  p Plan  M Messages  ! Questions      1 needs you
+ g Architecture  o Order  p Plan  M Messages  ! Questions      1 open · !
 
    ╭───────────────────────────╮               ╔═══════════════════════════╗
    │     1 Brief template      │   sections    ║     2 Change summary      ║
-   │          Passed           │━━━━━━━━━━━━━━▶║         Needs you         ║
+   │         ✅ Passed         │━━━━━━━━━━━━━━▶║       🙋 Needs you        ║
    ╰───────────────────────────╯               ╚═══════════════════════════╝
                                                         ▲    ┃   Markdown
                                         ┏━━feedback━━━━━┛    ┃
@@ -12,13 +12,13 @@
                        ┏━━━━━━━━━━━━━━━━┛                    ▼
    ╭───────────────────────────╮               ╭───────────────────────────╮
    │     4 Evidence check      │     links     │     3 Brief assembly      │
-   │      claude + codex       │◀──────────────│          Running          │
+   │      claude + codex       │◀──────────────│        🏃 Running         │
    ╰───────────────────────────╯               ╰───────────────────────────╯
 
- write → You   Should the summary compare against main or the last release?
- Enter reply
+ Summarize changes in Markdown. · 💬 Waiting
+ Scope SUMMARY.md   ·   Check Link the change
   Claude Code  ·  Change summary / Build  ·  write  ·  offline  ·  turn 1 ─────
- › Press / to prompt this agent
- Message #3 write → human · Question
- Space step   Enter reply   ←/→ history   r reset   ↑/↓ agent
- / prompt  ! questions  M messages  J/K scroll  ? keys  Esc map  q detach
+ › write asks  Should the summary compare against main or the last release?
+ Enter to answer   →   type your reply   →   Enter to send
+ Space step   ←/→ history   r reset   ↑/↓ agent   ! questions
+ Ctrl+P commands   / prompt   ! questions   M messages   ? keys   q detach

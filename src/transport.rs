@@ -48,7 +48,7 @@ pub fn directory(run: &Run, who: &str) -> Value {
 }
 fn call(r: &mut Run, who: &str, tool: &str, args: Value) -> Result<Value> {
     ensure!(
-        r.active() && matches!(r.tasks[who].status, Status::Running | Status::Waiting),
+        r.approved() && matches!(r.tasks[who].status, Status::Running | Status::Waiting),
         "Expired transport"
     );
     ensure!(
@@ -174,23 +174,43 @@ impl Endpoint {
         })
     }
 }
+fn relay(path: &Path, req: &Value) -> Result<String> {
+    let mut stream = UnixStream::connect(path)?;
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    writeln!(stream, "{req}")?;
+    let mut response = String::new();
+    stream.take(1024 * 1024).read_to_string(&mut response)?;
+    Ok(response.trim_end().into())
+}
+/// One failed request must not end the tool server for the rest of a turn.
+/// Answer it with a JSON-RPC error and keep reading.
 pub fn bridge(path: &Path) -> Result<()> {
     let mut input = io::stdin().lock();
+    let mut output = io::stdout().lock();
     loop {
-        let buf = line(&mut input)?;
-        if buf.is_empty() {
+        let mut buf = vec![];
+        if input.by_ref().take(65537).read_until(b'\n', &mut buf)? == 0 {
             return Ok(());
         }
-        let req: Value = serde_json::from_slice(&buf)?;
-        if req.get("id").is_none() {
-            continue;
+        let mut req = serde_json::from_slice::<Value>(&buf).ok();
+        if buf.len() > 65536 {
+            // Drop the rest of an oversized frame and stay in step.
+            if !buf.ends_with(b"\n") {
+                input.skip_until(b'\n')?;
+            }
+            req = None;
         }
-        let mut stream = UnixStream::connect(path)?;
-        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-        writeln!(stream, "{req}")?;
-        let mut response = String::new();
-        stream.take(1024 * 1024).read_to_string(&mut response)?;
-        println!("{}", response.trim_end());
+        let failed = |id: &Value, why: String| {
+            json!({"jsonrpc":"2.0","id":id,"error":{"code":-32600,"message":clean(&why)}})
+                .to_string()
+        };
+        let reply = match &req {
+            _ if buf.trim_ascii().is_empty() => continue,
+            None => failed(&Value::Null, "Invalid or oversized request".into()),
+            Some(req) if req.get("id").is_none() => continue,
+            Some(req) => relay(path, req).unwrap_or_else(|e| failed(&req["id"], format!("{e:#}"))),
+        };
+        writeln!(output, "{reply}")?;
     }
 }
 
@@ -213,6 +233,10 @@ mod tests {
         r.approve(&r.digest())?;
         r.tasks.get_mut("write").unwrap().status = Status::Running;
         assert!(call(&mut r, "write", "directory", json!({}))?.is_array());
+        // A pause stops dispatch, not the tools of a turn that is running.
+        r.phase = Phase::Paused;
+        assert!(call(&mut r, "write", "inbox", json!({}))?.is_array());
+        r.phase = Phase::Running;
         assert!(call(&mut r, "write", "unknown", json!({})).is_err());
         assert!(call(&mut r, "write", "send", json!({"feature":"other"})).is_err());
         let invalid = send(HUMAN, "new", Kind::Finding, "Not a reply", "", 0);

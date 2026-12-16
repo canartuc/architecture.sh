@@ -165,6 +165,9 @@ def acceptance(architect):
         assert (
             failed["phase"] == "Blocked"
             and "visibility" in failed["tasks"]["inspect"]["evidence"]
+            # A failed review says what it reported and keeps its findings.
+            and "reported not passed with 1 of 1" in failed["tasks"]["inspect"]["evidence"]
+            and "Agent-reported checks: checked" in failed["tasks"]["inspect"]["evidence"]
         )
         assert (
             failed["tasks"]["inspect"]["source"] == failed["tasks"]["write"]["result"]

@@ -46,9 +46,9 @@ fn network(r: &Run, who: &str, order: bool) -> (Vec<Node>, Vec<Link>) {
             let states: Vec<_> = assignments.iter().map(|j| r.tasks[&j.id].status).collect();
             let state = if states.iter().all(|s| *s == Status::Passed) {
                 "Passed".into()
-            } else if r
-                .outstanding()
-                .any(|m| r.needs_human(m) && assignments.iter().any(|j| j.id == m.from))
+            } else if matches!(r.phase, Phase::Running | Phase::Paused)
+                && r.outstanding()
+                    .any(|m| r.needs_human(m) && assignments.iter().any(|j| j.id == m.from))
             {
                 "Needs you".into()
             } else if let Some(s) = [
@@ -130,10 +130,17 @@ impl LineMap {
         self.heads.push((*points.last().unwrap(), arrow, active));
     }
 }
-pub(super) fn draw(f: &mut Frame, r: &Run, who: &str, order: bool, area: Rect) -> Vec<String> {
+pub(super) fn draw(
+    f: &mut Frame,
+    r: &Run,
+    who: &str,
+    order: bool,
+    beat: bool,
+    area: Rect,
+) -> Vec<String> {
     let (nodes, links) = network(r, who, order);
-    let compact_order = order && area.height < 18 && nodes.iter().all(|n| n.title.width() <= 16);
-    let columns = if nodes.len() > 4 && (area.width >= 90 || compact_order) {
+    let compact = area.width >= 76 && nodes.iter().all(|n| n.title.width() <= 16);
+    let columns = if nodes.len() > 4 && (area.width >= 90 || compact) {
         3
     } else {
         2
@@ -315,7 +322,7 @@ pub(super) fn draw(f: &mut Frame, r: &Run, who: &str, order: bool, area: Rect) -
         } else if selected.is_some() {
             dim()
         } else {
-            accent()
+            draw::links()
         }
     };
     for ((x, y), (bits, on)) in paths.cells {
@@ -356,7 +363,10 @@ pub(super) fn draw(f: &mut Frame, r: &Run, who: &str, order: bool, area: Rect) -
             BorderType::Rounded
         };
         f.render_widget(
-            Block::bordered().border_type(border).border_style(color),
+            Block::bordered()
+                .style(surface())
+                .border_type(border)
+                .border_style(color),
             rect,
         );
         let row = |y| Rect::new(rect.x + 1, rect.y + y, bw - 2, 1);
@@ -364,7 +374,7 @@ pub(super) fn draw(f: &mut Frame, r: &Run, who: &str, order: bool, area: Rect) -
             f,
             row(1),
             &n.title,
-            if n.selected { highlight() } else { bold() },
+            if n.selected { highlight() } else { secondary() },
         );
         if bh == 5 {
             center(f, row(2), &n.detail, dim());
@@ -374,9 +384,9 @@ pub(super) fn draw(f: &mut Frame, r: &Run, who: &str, order: bool, area: Rect) -
             "Running" => accent(),
             "Needs you" | "Waiting" => highlight(),
             "Failed" | "Unknown" => bad(),
-            _ => normal(),
+            _ => draw::links(),
         };
-        center(f, row(bh - 2), &n.state, state);
+        center(f, row(bh - 2), &draw::marked(&n.state, beat), state);
     }
     if visible.len() < nodes.len() {
         put(

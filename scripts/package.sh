@@ -41,7 +41,9 @@ chmod +x dist/install.sh
 cp dist/install.sh install.sh
 src=archsh-v$version-source.tar.gz
 python3 scripts/archive.py source "$version" "dist/$src"
-(cd dist && shasum -a 256 "$name" "$src" install.sh > SHA256SUMS)
+offline=archsh-v$version-aarch64-apple-darwin-offline.zip
+python3 scripts/archive.py offline "$version" "dist/$offline" "dist/$name"
+(cd dist && shasum -a 256 "$name" "$src" "$offline" install.sh > SHA256SUMS)
 for bundle in "dist/$src" "dist/$name"; do
     for doc in LICENSE ENTERPRISE.md THIRD-PARTY-NOTICES.txt; do tar -xOf "$bundle" "$doc" | cmp - "$doc"; done
 done

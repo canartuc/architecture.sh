@@ -15,6 +15,20 @@ pub fn stop() {
 pub fn stopped() -> bool {
     STOP.load(Ordering::Relaxed)
 }
+/// A closed terminal sends SIGHUP. Stop the provider turns, give the main
+/// thread a moment to record that, then end the process from this thread.
+/// The main thread cannot be relied on to do it, because a read from a
+/// terminal that is gone never returns.
+pub fn end_on_hangup() -> Result<()> {
+    let mut hangup = signal_hook::iterator::Signals::new([libc::SIGHUP])?;
+    thread::spawn(move || {
+        let _ = hangup.forever().next();
+        stop();
+        thread::sleep(Duration::from_secs(2));
+        std::process::exit(129)
+    });
+    Ok(())
+}
 pub fn joined<T>(outcome: thread::Result<Result<T>>, role: &str) -> Result<T> {
     outcome.map_err(|_| anyhow::anyhow!("{role} interrupted"))?
 }
@@ -37,19 +51,25 @@ pub fn invoke(cmd: &mut Command, input: &[u8], seconds: u64, cap: usize) -> Resu
     let data = input.to_vec();
     let writer = thread::spawn(move || stdin.write_all(&data));
     let reader = thread::spawn(move || bounded(stdout, cap));
-    let errors = thread::spawn(move || bounded(stderr, 65536));
+    // Diagnostics are only quoted in errors. Keep the first part of a noisy
+    // stream instead of failing a command that otherwise succeeded.
+    let errors = thread::spawn(move || capped(stderr, 65536));
     let start = Instant::now();
     // A provider can exit while a helper still owns its pipe descriptors.
     // Never enter an unbounded join, even after the direct child has exited.
     let mut exited = None;
     loop {
-        if stopped() || start.elapsed() > Duration::from_secs(seconds) {
+        let interrupted = stopped();
+        if interrupted || start.elapsed() > Duration::from_secs(seconds) {
             // A fresh process group belongs to this child and its descendants.
             unsafe {
                 libc::kill(-(child.id() as i32), libc::SIGKILL);
             }
             let _ = child.wait();
-            bail!("Interrupted or timed out")
+            if interrupted {
+                bail!("Interrupted")
+            }
+            bail!("Timed out after {seconds} s")
         }
         if exited.is_none() {
             exited = child.try_wait()?;
@@ -61,7 +81,7 @@ pub fn invoke(cmd: &mut Command, input: &[u8], seconds: u64, cap: usize) -> Resu
         {
             let _ = writer.join();
             let stdout = reader.join().unwrap()?;
-            let stderr = errors.join().unwrap()?;
+            let (stderr, _) = errors.join().unwrap()?;
             return Ok(Output {
                 ok: status.success(),
                 stdout,
@@ -71,15 +91,17 @@ pub fn invoke(cmd: &mut Command, input: &[u8], seconds: u64, cap: usize) -> Resu
         thread::sleep(Duration::from_millis(8));
     }
 }
-fn bounded(mut file: impl Read, cap: usize) -> Result<Vec<u8>> {
+/// Read at most `cap` bytes and report whether more followed. The rest is
+/// drained so the child never blocks on a full pipe.
+fn capped(mut file: impl Read, cap: usize) -> Result<(Vec<u8>, bool)> {
     let mut output = vec![];
-    file.by_ref()
-        .take(cap as u64 + 1)
-        .read_to_end(&mut output)?;
-    if output.len() > cap {
-        std::io::copy(&mut file, &mut std::io::sink())?;
-    }
-    ensure!(output.len() <= cap, "Output limit exceeded");
+    file.by_ref().take(cap as u64).read_to_end(&mut output)?;
+    let extra = std::io::copy(&mut file, &mut std::io::sink())?;
+    Ok((output, extra > 0))
+}
+fn bounded(file: impl Read, cap: usize) -> Result<Vec<u8>> {
+    let (output, overflow) = capped(file, cap)?;
+    ensure!(!overflow, "Output limit exceeded");
     Ok(output)
 }
 pub fn run(cmd: &mut Command, input: &[u8], seconds: u64) -> Result<String> {

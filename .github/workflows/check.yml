@@ -26,10 +26,16 @@ jobs:
           PATH="$PWD/target/qa-tools/bin:$PATH" scripts/check-demo.sh
       - run: scripts/coverage.sh --require-100
       - run: |
+          node --test --experimental-test-coverage --test-coverage-include=src/ui/terminal.js \
+            --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=100 tests/terminal-font.mjs
+      - run: |
           scripts/package.sh
           cp dist/SHA256SUMS target/first-build
           scripts/package.sh
           cmp target/first-build dist/SHA256SUMS
       - run: python3 tests/installer.py
-      - run: python3 scripts/verify-release.py
+      - run: |
+          ARCHSH_EXE="$PWD/target/release/archsh" python3 scripts/gallery.py --check
+          python3 tests/gallery.py
+      - run: python3 scripts/verify-release.py --acceptance
       - run: python3 scripts/bench.py

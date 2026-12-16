@@ -234,6 +234,10 @@ fn rejection_matrix() {
     reject(|p| p.architect.effort = "xhigh".into());
     assert_eq!(Cli::Claude.other().other(), Cli::Claude);
     assert!(!public("secret=1234"));
+    assert_eq!(flaw("secret=1234"), "a value that looks like a secret");
+    assert!(flaw("a\tb").starts_with("a tab"));
+    assert!(flaw("my private reasoning").starts_with("a marker"));
+    assert_eq!(flaw("plain\ntext"), "");
     assert_eq!(clean("\x1b[0m\r\n"), "[0m\n");
     assert!(!public("private reasoning"));
 }
@@ -268,6 +272,37 @@ fn budget_and_identity() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn an_artifact_names_a_file_that_each_assignment_can_read() -> Result<()> {
+    let mut r = approved();
+    let note = |to: &str, key: &str, path: &str| {
+        let mut m = send(to, key, Kind::Note, "See the file", "", 0);
+        m.artifacts.push(path.into());
+        m
+    };
+    // The architect and the human have no file scope of their own. Only the
+    // assignment in the exchange has to read the file.
+    assert_eq!(r.send(LEAD, note("write", "a", "SUMMARY.md"))?, 1);
+    assert_eq!(r.send("write", note(LEAD, "b", "SUMMARY.md"))?, 2);
+    assert_eq!(r.send(HUMAN, note("write", "c", "SUMMARY.md"))?, 3);
+    for (from, to, path) in [
+        (LEAD, "write", "REVIEW.md"),
+        ("write", LEAD, "REVIEW.md"),
+        ("write", "assemble", "SUMMARY.md"),
+        (LEAD, "write", "../SUMMARY.md"),
+    ] {
+        let err = r.send(from, note(to, "d", path)).unwrap_err();
+        assert_eq!(err.to_string(), "Artifact is outside shared scope");
+    }
+    assert_eq!(r.messages.len(), 3);
+    // A refused delivery names the route, so a wrong address shows.
+    let lost = r.send("write", send("claude", "e", Kind::Note, "Hello", "", 0));
+    assert_eq!(
+        lost.unwrap_err().to_string(),
+        "No approved route from write to claude"
+    );
+    Ok(())
+}
 #[test]
 fn conversations_are_data() -> Result<()> {
     let mut r = approved();
@@ -460,10 +495,17 @@ fn integrity_and_rollback() -> Result<()> {
 fn limits_and_child_failures() -> Result<()> {
     use super::process::*;
     use std::process::Command;
-    assert!(invoke(Command::new("sleep").arg("3"), b"", 0, 16).is_err());
+    // A passed limit says so. A requested stop has its own message, which
+    // the transitions suite checks with a signal.
+    let late = invoke(Command::new("sleep").arg("3"), b"", 0, 16).err();
+    assert_eq!(late.unwrap().to_string(), "Timed out after 0 s");
     assert!(invoke(Command::new("printf").arg("too long"), b"", 3, 2).is_err());
     assert!(run(&mut Command::new("false"), b"", 2).is_err());
     assert!(run(&mut Command::new("archsh-does-not-exist"), b"", 2).is_err());
+    // Verbose diagnostics are cut short. They never fail a command that worked.
+    let script = "yes | head -c 70000 >&2; echo done";
+    let noisy = invoke(Command::new("sh").args(["-c", script]), b"", 10, 16)?;
+    assert!(noisy.ok && noisy.stdout == b"done\n" && noisy.stderr.len() == 65536);
     Ok(())
 }
 
@@ -525,8 +567,11 @@ fn worktree_conflicts_and_quarantine() -> Result<()> {
     assert!(engine::preflight(&r, &parent).is_err());
     r.plan.base = head(&parent)?;
     r.approval = r.digest();
-    let files = snapshot(&parent, &r.plan.base, &[])?;
-    assert_eq!(files.len(), 1);
+    let seen = survey(&parent, &r.plan.base, "")?;
+    assert_eq!(seen.files.len(), 1);
+    // A file that cannot be sent is still listed with its size.
+    assert_eq!((seen.total, seen.paths["big.md"]), (3, 34_000));
+    assert!(!seen.paths.contains_key("sym.md"));
     fs::write(parent.join("doc.md"), "local")?;
     repo.init(&parent, &r)?;
     assert!(repo.integrate(&r, &["write".into()]).is_err());
@@ -585,9 +630,10 @@ fn snapshot_requires_complete_text() -> Result<()> {
     command(dir, &["add", "."])?;
     command(dir, &["commit", "-qm", "fixture"])?;
     let base = head(dir)?;
-    let preview = snapshot(dir, &base, &[])?;
+    let preview = survey(dir, &base, "")?.files;
     assert_eq!(preview.len(), 1);
     assert_eq!(preview["ok.txt"], tabs);
+    assert!(snapshot(dir, &base, &[])?.is_empty());
     for f in ["blob", "conf.json", "huge", "id_ed25519"] {
         assert!(snapshot(dir, &base, &[f.into()]).is_err());
     }
@@ -626,6 +672,49 @@ fn transaction_failures_preserve_history() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn the_architect_cannot_answer_for_the_human() -> Result<()> {
+    let answer = |key: &str| send("assemble", key, Kind::Answer, "yes", "", 1);
+    let mut r = approved();
+    let ask = send(
+        HUMAN,
+        "ask",
+        Kind::Question,
+        "Drop the old export?",
+        "yes or no",
+        0,
+    );
+    r.send("assemble", ask)?;
+    assert!(r.send(LEAD, answer("lead")).is_err());
+    // Six automated replies escalate a thread, which must not hand it over.
+    r.escalate(1);
+    assert_eq!(r.messages[0].escalated, 1);
+    assert!(r.send(LEAD, answer("lead")).is_err());
+    assert!(r.needs_human(&r.messages[0]));
+    r.send(HUMAN, answer("me"))?;
+    assert!(!r.needs_human(&r.messages[0]));
+    // A peer question is the architect's only while it is escalated to it.
+    let mut r = approved();
+    let ask = send(
+        "write",
+        "peer",
+        Kind::Question,
+        "Include headers?",
+        "yes or no",
+        0,
+    );
+    r.send("assemble", ask)?;
+    assert!(r.send(LEAD, answer("early")).is_err());
+    r.escalate(1);
+    let mut later = r.clone();
+    r.send(LEAD, answer("lead"))?;
+    assert!(!r.needs_architect());
+    later.escalate(1);
+    assert!(later.needs_human(&later.messages[0]));
+    assert!(later.send(LEAD, answer("late")).is_err());
+    later.send(HUMAN, answer("me"))?;
+    Ok(())
+}
 #[test]
 fn check_questions_before_dispatch() -> Result<()> {
     use super::{engine::apply_actions, provider::*};
@@ -752,7 +841,7 @@ fn revision_preserves_human_choices_by_id() -> Result<()> {
     before.template = "# {feature}".into();
     before.skills.get_mut("template").unwrap()[0].enabled = false;
     before.denied.push(["write".into(), "audit".into()]);
-    before.max_turns = 10;
+    before.max_turns = 20;
     before.max_messages = 11;
     before.settings.get_mut("write").unwrap().model = "previous".into();
     let mut after = sample()?.plan;
@@ -763,11 +852,300 @@ fn revision_preserves_human_choices_by_id() -> Result<()> {
     after.sync();
     after.inherit_preferences(&before);
     after.validate()?;
-    assert_eq!(after.max_turns, 10);
+    assert_eq!(after.max_turns, 20);
     assert_eq!(after.max_messages, 11);
     assert_eq!(after.template, "# {feature}");
     assert_eq!(after.settings["write"].model, "default");
     assert_eq!(after.denied, before.denied);
     assert!(after.skills["replacement"][0].enabled);
+    Ok(())
+}
+
+#[test]
+fn turn_budget_fits_the_plan() -> Result<()> {
+    assert_eq!(default_turns(6), 48);
+    assert_eq!(default_turns(30), 90);
+    assert_eq!(default_turns(usize::MAX), 256);
+    // Six assignments, the longest chain has five, then one summary.
+    let mut small = sample()?.plan;
+    small.max_turns = 11;
+    let refused = small.validate().unwrap_err().to_string();
+    assert!(refused.contains("at least 12 turns"), "{refused}");
+    small.max_turns = 12;
+    small.validate()?;
+    // A default follows the size of the plan. An explicit budget is kept.
+    let mut next = sample()?.plan;
+    next.max_turns = 90;
+    next.inherit_preferences(&sample()?.plan);
+    assert_eq!(next.max_turns, 90);
+    next.inherit_preferences(&small);
+    assert_eq!(next.max_turns, 12);
+    // An explicit budget that no longer covers the plan gives way to its default.
+    small.max_turns = 11;
+    next.max_turns = 48;
+    next.inherit_preferences(&small);
+    assert_eq!(next.max_turns, 48);
+    next.proposal.jobs[0].needs = vec!["signoff".into()];
+    next.inherit_preferences(&small);
+    assert!(next.validate().unwrap_err().to_string().contains("cycle"));
+    Ok(())
+}
+
+#[test]
+fn proposal_text_is_checked_as_written() -> Result<()> {
+    for hidden in [
+        "Define\tthe template",
+        "Define \u{1b}[2J",
+        "Define\u{e0041}",
+    ] {
+        let mut p = sample()?.plan;
+        p.proposal.jobs[0].task = hidden.into();
+        assert!(p.validate().is_err(), "{hidden:?}");
+    }
+    let mut p = sample()?.plan;
+    p.proposal.questions = vec!["q".repeat(2048)];
+    p.validate()?;
+    p.proposal.questions = vec!["q".repeat(2049)];
+    assert!(p.validate().is_err());
+    assert_eq!(clean("a\u{e0041}\u{e0100}b"), "ab");
+    assert!(!public("Approve\u{e0020}\u{e0041}"));
+    assert_eq!(printable("-\tgo build\u{1b}"), "-    go build");
+    Ok(())
+}
+
+#[test]
+fn an_answer_read_without_resolving_reopens_the_question() -> Result<()> {
+    let mut r = approved();
+    let ask = send("write", "q", Kind::Question, "Headers?", "yes or no", 0);
+    r.send("assemble", ask)?;
+    r.send("write", send("assemble", "a", Kind::Answer, "Yes", "", 1))?;
+    assert!(r.answered(1) && r.question(1).is_none());
+    r.ack("assemble", &[2]);
+    // The requester may acknowledge the answer before its turn ends.
+    r.tasks.get_mut("assemble").unwrap().status = Status::Running;
+    assert!(r.answered(1) && r.expired(now() + 905).is_empty());
+    r.tasks.get_mut("assemble").unwrap().status = Status::Waiting;
+    assert!(!r.answered(1));
+    assert_eq!(r.question(1).unwrap().from, "assemble");
+    assert_eq!(r.expired(now() + 905), [1]);
+    // An answer to someone else in the thread does not answer the requester.
+    r.send("write", send("assemble", "c", Kind::Note, "Which?", "", 1))?;
+    r.escalate(1);
+    r.send(LEAD, send("write", "l", Kind::Answer, "SUMMARY.md", "", 3))?;
+    assert!(!r.answered(1));
+    r.human("assemble", "Yes, always".into(), 1)?;
+    assert!(r.answered(1));
+    Ok(())
+}
+
+#[test]
+fn pause_and_cancel_keep_their_meaning() -> Result<()> {
+    // A turn that was running when the user paused may still report.
+    let mut r = approved();
+    r.phase = Phase::Paused;
+    r.send(
+        "write",
+        send("assemble", "n", Kind::Note, "Heads up", "", 0),
+    )?;
+    assert!(r.human("write", "Continue first".into(), 0).is_err());
+    r.phase = Phase::Blocked;
+    let late = send("assemble", "m", Kind::Note, "Late", "", 0);
+    assert!(r.send("write", late).is_err());
+    // An interrupted turn does not turn a cancelled run into a blocked one.
+    let mut r = approved();
+    r.tasks.get_mut("design").unwrap().status = Status::Running;
+    r.phase = Phase::Cancelled;
+    r.recover();
+    assert!(r.phase == Phase::Cancelled && r.tasks["design"].status == Status::Unknown);
+    // The message budget never stops the human from answering a question.
+    let mut r = sample()?;
+    r.plan.max_messages = 1;
+    r.approve(&r.digest())?;
+    r.send(
+        "write",
+        send(HUMAN, "ask", Kind::Question, "Base?", "branch", 0),
+    )?;
+    assert!(r.human("write", "A note".into(), 0).is_err());
+    r.human("write", "main".into(), 1)?;
+    Ok(())
+}
+
+#[test]
+fn quiet_coordination_is_allowed_when_nothing_is_ready() -> Result<()> {
+    use super::{engine::apply_actions, provider::Coordination};
+    let quiet = || Coordination {
+        actions: vec![],
+        messages: vec![],
+        resolve: vec![],
+    };
+    let mut r = approved();
+    assert!(apply_actions(&mut r, quiet()).is_err());
+    r.tasks.get_mut("design").unwrap().status = Status::Waiting;
+    apply_actions(&mut r, quiet())?;
+    for task in r.tasks.values_mut() {
+        task.status = Status::Passed;
+    }
+    assert!(apply_actions(&mut r, quiet()).is_err());
+    Ok(())
+}
+
+#[test]
+fn history_lists_every_feature() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let mut db = Store::open(temp.path())?;
+    let first = sample()?;
+    db.insert(&first)?;
+    for rev in 1..=101 {
+        db.insert(&Run::new("busy".into(), rev, first.plan.clone())?)?;
+    }
+    let list = db.list()?;
+    assert_eq!(list.len(), 101);
+    assert_eq!((list[0].0.as_str(), list[0].1), ("busy", 101));
+    assert!(list.iter().any(|(id, rev, _)| id == "demo" && *rev == 1));
+    Ok(())
+}
+
+#[test]
+fn private_store_accepts_shallow_parents_and_ignored_paths() -> Result<()> {
+    use super::git::*;
+    use std::fs;
+    let temp = tempfile::tempdir()?;
+    let origin = temp.path().join("origin");
+    fs::create_dir(&origin)?;
+    command(&origin, &["init", "-q"])?;
+    fs::write(origin.join(".gitignore"), "notes/\n")?;
+    command(&origin, &["add", "."])?;
+    command(&origin, &["commit", "-qm", "first"])?;
+    command(&origin, &["commit", "-qm", "second", "--allow-empty"])?;
+    // A shallow parent has no history below the approved commit.
+    let url = format!("file://{}", origin.display());
+    command(temp.path(), &["clone", "-q", "--depth=1", &url, "shallow"])?;
+    let parent = temp.path().join("shallow");
+    let mut r = sample()?;
+    r.plan.base = head(&parent)?;
+    r.approve(&r.digest())?;
+    let repo = Repo::path(&temp.path().join("state"), &r);
+    repo.init(&parent, &r)?;
+    let count = command(&repo.dir, &["rev-list", "--count", "refs/archsh/base"])?;
+    assert_eq!(count, "1");
+    // The approved scope decides what is written, not an ignore rule.
+    let mut job = r.plan.job("design")?.clone();
+    job.paths = vec!["notes/design.md".into()];
+    let base = repo.prepare(&r, &job)?;
+    let edit = Edit {
+        path: "notes/design.md".into(),
+        content: "# Notes\n".into(),
+    };
+    assert_eq!(repo.apply(&job, &base, &[edit])?.1, ["notes/design.md"]);
+    Ok(())
+}
+
+#[test]
+fn planning_samples_awkward_trees() -> Result<()> {
+    use crate::{git::*, process::invoke};
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    command(dir, &["init", "-q"])?;
+    let store = |bytes: &[u8]| -> Result<String> {
+        let mut cmd = git(dir, &["hash-object", "-w", "--stdin"]);
+        Ok(
+            String::from_utf8(invoke(&mut cmd, bytes, 10, 4096)?.stdout)?
+                .trim()
+                .to_owned(),
+        )
+    };
+    let (text, binary) = (store(b"notes\n")?, store(&[0, 1, 2])?);
+    // 130 binary files sort first, then a name that is not UTF-8, then text.
+    let mut tree = vec![];
+    for i in 0..130 {
+        tree.extend(format!("100644 blob {binary}\tb{i:03}.bin\0").bytes());
+    }
+    tree.extend(format!("100644 blob {text}\tcaf").bytes());
+    tree.extend(b"\xe9.txt\0");
+    for i in 0..70 {
+        tree.extend(format!("100644 blob {text}\tn{i:02}.md\0").bytes());
+    }
+    let made = invoke(&mut git(dir, &["mktree", "-z"]), &tree, 10, 4096)?;
+    let tree = String::from_utf8(made.stdout)?;
+    let commit = command(dir, &["commit-tree", tree.trim(), "-m", "sample"])?;
+    let seen = survey(dir, &commit, "")?;
+    assert_eq!(seen.files.len(), 64);
+    assert_eq!(seen.files["n00.md"], "notes\n");
+    // No job can receive a binary file, so the list offers only the text.
+    let listed = (seen.total, seen.paths.len(), seen.withheld.len());
+    assert_eq!(listed, (200, 70, 130));
+    Ok(())
+}
+
+#[test]
+fn planning_sees_the_whole_project() -> Result<()> {
+    use crate::git::*;
+    use std::fs;
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    command(dir, &["init", "-q"])?;
+    for sub in ["a", "src/deep", "zz"] {
+        fs::create_dir_all(dir.join(sub))?;
+    }
+    // The first directory alone would use up an alphabetical sample.
+    for i in 0..5 {
+        fs::write(dir.join(format!("a/big{i}.txt")), "x".repeat(30_000))?;
+    }
+    fs::write(dir.join("a/small.txt"), "small\n")?;
+    fs::write(dir.join("README.md"), "# Sample\n")?;
+    fs::write(dir.join("src/deep/target.rs"), "t".repeat(20_000))?;
+    fs::write(dir.join("src/deep/other.rs"), "o".repeat(30_000))?;
+    fs::write(dir.join("zz/last.txt"), "last\n")?;
+    fs::write(dir.join("zz/more.txt"), "more of it\n")?;
+    // No job can receive these two, so the list must not offer them.
+    fs::write(dir.join("zz/key.txt"), "token = abcdef123456\n")?;
+    fs::write(dir.join("zz/data.bin"), [0xff, 0xfe, 0x00])?;
+    command(dir, &["add", "."])?;
+    command(dir, &["commit", "-qm", "fixture"])?;
+    let base = head(dir)?;
+    let seen = survey(
+        dir,
+        &base,
+        "Change a/big4.txt, src/deep/target.rs and zz/key.txt",
+    )?;
+    assert_eq!((seen.total, seen.paths.len()), (13, 11));
+    assert_eq!(seen.withheld, ["zz/data.bin", "zz/key.txt"]);
+    assert!(!seen.paths.contains_key("zz/key.txt") && !seen.files.contains_key("zz/key.txt"));
+    assert_eq!(seen.paths["src/deep/other.rs"], 30_000);
+    // The named files, the README, then every directory in turn.
+    let sampled: Vec<_> = seen.files.keys().map(String::as_str).collect();
+    let expected = [
+        "README.md",
+        "a/big0.txt",
+        "a/big4.txt",
+        "a/small.txt",
+        "src/deep/target.rs",
+        "zz/last.txt",
+        "zz/more.txt",
+    ];
+    assert_eq!(sampled, expected);
+    // Without its name, the last large file of a directory never gets a turn.
+    let plain = survey(dir, &base, "Change something")?;
+    assert!(!plain.files.contains_key("a/big4.txt"));
+    assert!(plain.files.contains_key("src/deep/other.rs"));
+    // A long list is cut off, and the count says so.
+    for i in 0..1100 {
+        fs::write(dir.join(format!("zz/{i:04}-{}.txt", "n".repeat(60))), "")?;
+    }
+    command(dir, &["add", "."])?;
+    command(dir, &["commit", "-qm", "many"])?;
+    let many = survey(dir, &head(dir)?, "")?;
+    assert_eq!(many.total, 1113);
+    assert!(many.paths.len() < 700 && many.paths.contains_key("README.md"));
+    let dir = temp.path().join("short");
+    fs::create_dir(&dir)?;
+    command(&dir, &["init", "-q"])?;
+    for i in 0..1100 {
+        fs::write(dir.join(format!("f{i:04}")), "")?;
+    }
+    command(&dir, &["add", "."])?;
+    command(&dir, &["commit", "-qm", "short names"])?;
+    let short = survey(&dir, &head(&dir)?, "")?;
+    assert_eq!((short.total, short.paths.len()), (1100, 1000));
     Ok(())
 }

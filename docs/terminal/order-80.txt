@@ -4,7 +4,7 @@
                                                     Prerequisite → dependent
     ╭────────────────╮         ╭────────────────╮         ╭────────────────╮
     │     design     │         │     write      │         │    inspect     │
-    │     Passed     │────────▶│    Pending     │────────▶│    Pending     │
+    │   ✅ Passed    │────────▶│   ⏳ Pending   │────────▶│   ⏳ Pending   │
     ╰────────────────╯         ╰────────────────╯         ╰────────────────╯
              │                                       ┏━━━━━━━━━━┛
              │                                       ┃
@@ -12,13 +12,13 @@
              ▼                             ▼
     ╭────────────────╮         ╔════════════════╗         ╭────────────────╮
     │    assemble    │         ║     audit      ║         │    signoff     │
-    │    Running     │━━━━━━━━▶║    Pending     ║━━━━━━━━▶│    Pending     │
+    │   🏃 Running   │━━━━━━━━▶║   ⏳ Pending   ║━━━━━━━━▶│   ⏳ Pending   │
     ╰────────────────╯         ╚════════════════╝         ╰────────────────╯
 
- write → human   Should the summary compare against main or the last release?
- Check for sensitive content. · Pending
+ Check for sensitive content. · ⏳ Pending
+ Waiting for Change summary / Review, Brief assembly / Build
   Codex  ·  Evidence check / Security  ·  audit  ·  offline  ·  turn 0 ────────
  › Press / to prompt this agent
  Message #4 human → write · Answer
- Space step   Enter reply   ←/→ history   r reset   ↑/↓ agent
- / prompt  ! questions  M messages  J/K scroll  ? keys  Esc map  q detach
+ Space step   ←/→ history   r reset   ↑/↓ agent   ! questions
+ Ctrl+P commands   / prompt   ! questions   M messages   ? keys   q detach

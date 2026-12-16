@@ -1,0 +1,36 @@
+ Proposed revision 2  ·  Unsaved  ·  Offline example · no AI
+ g Architecture    o Order    d Changes    p Full plan    ↑/↓ select agent
+
+   ╭──────────────────────────────╮         ╭──────────────────────────────╮         ╭──────────────────────────────╮
+   │       1 Brief template       │sections │       2 Change summary       │Markdown │       3 Brief assembly       │
+   │            Design            │────────▶│           Analysis           │────────▶│           Delivery           │
+   │            claude            │         │        claude + codex        │         │            codex             │
+   ╰──────────────────────────────╯         ╰──────────────────────────────╯         ╰──────────────────────────────╯
+                                                                  ▲                                  │     links
+                                                                  └─────────────┐  feedback          │
+                                                                                │                    │
+                                                                                │                    │
+                                                                                └──────────────┐     ▼
+                                            ╔══════════════════════════════╗         ╭──────────────────────────────╮
+                                            ║          5 Handoff           ║verified │       4 Evidence check       │
+                                            ║            Review            ║◀━━━━━━━━│            Review            │
+                                            ║            claude            ║         │            codex             │
+                                            ╚══════════════════════════════╝         ╰──────────────────────────────╯
+
+
+
+
+
+ + Part handoff · Review / Handoff
+ + Link evidence → handoff · verified
+ ~ signoff · part   "evidence" → "handoff"
+
+
+
+
+
+
+
+
+ Enter save revision    Esc edit request    J/K scroll    Tab switch view
+ Saving requires fresh approval before execution.    Ctrl+P commands

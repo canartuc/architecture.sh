@@ -1,6 +1,11 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+# A misspelled flag must not turn the gate into a report that always passes.
+case "${1-}" in
+    ''|--unit|--require-100) ;;
+    *) echo 'Use scripts/coverage.sh [--unit|--require-100]' >&2; exit 2 ;;
+esac
 bin=$(scripts/llvm.sh)
 export CARGO_TARGET_DIR="$PWD/target/coverage"
 export RUSTC_WORKSPACE_WRAPPER="$PWD/scripts/instrument.sh"

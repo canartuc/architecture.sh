@@ -20,13 +20,16 @@ exe = pathlib.Path(
     sys.argv[1] if len(sys.argv) > 1 else "target/release/archsh"
 ).resolve()
 frame_end = b"\x1b[0m\x1b[?25l"
+theme = os.environ.get("ARCHSH_THEME", "catppuccin")
 
 
 def start(project=None, key=""):
     fd, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 36, 120, 0, 0))
     t = time.perf_counter()
-    args = [exe, "resume", key] if project else [exe, "demo"]
+    args = [exe, "--theme", theme, "--font", "terminal"] + (
+        ["resume", key] if project else ["demo"]
+    )
     env = project.env if project else dict(os.environ, TERM="xterm-256color")
     p = subprocess.Popen(
         args,
@@ -130,6 +133,7 @@ def measure():
     return {
         "host": platform.platform(),
         "terminal": "120x36 PTY",
+        "theme": theme,
         "warm_first_paint_ms": statistics.median(first[1:]),
         "idle_core_percent": idle,
         "idle_rss_mib": rss,
@@ -151,13 +155,16 @@ def busy():
     try:
         project.env["FIXTURE"] = "ok"
         key = project.run("plan", "claude", "Measure a local fixture run").strip()
+        # A terminal repaint can skip unchanged digits. Read the fixture's
+        # challenge from the complete review before measuring the repaint.
+        review = project.run("review", key)
+        code = re.search(r"^Digest ([0-9a-f]{8})[0-9a-f]{56}$", review, re.MULTILINE)
+        assert code
         fd, p, _ = start(project, key)
         try:
             os.write(fd, b"a")
-            challenge = read(fd, frame_end)
-            code = re.search(rb"Type ([0-9a-f]{8})", challenge)
-            assert code, challenge[-450:]
-            os.write(fd, code[1] + b"\r")
+            read(fd, frame_end)
+            os.write(fd, code[1].encode() + b"\r")
             deadline = time.monotonic() + 70
             next_check = time.monotonic() + 0.5
             data = b""

@@ -50,6 +50,27 @@ collect(
     "Wondelai skills · Release It! and Tracer Bullets · MIT",
     P("demo/skills/LICENSE").read_text(),
 )
+palettes = sorted(P("docs/theme-licenses").glob("*.txt"))
+assert len(palettes) == 10, "Missing theme license"
+for path in palettes:
+    source = (
+        " · Folke Lemaitre · Apache-2.0" if path.stem == "tokyo-night" else " · MIT"
+    )
+    collect(
+        f"Adapted terminal palette · {path.stem}{source} · colors mapped to UI roles and adjusted for contrast",
+        path.read_text(),
+    )
+fonts = sorted(P("docs/font-licenses").glob("*.txt"))
+assert {f.stem for f in fonts} == {
+    "JetBrainsMono",
+    "NerdFonts",
+    "NerdFontIcons",
+    "FiraCode",
+    "IBMPlexMono",
+    "CascadiaCode",
+}, "Missing font license"
+for path in fonts:
+    collect(f"Bundled fonts · {path.stem}", path.read_text())
 collect(
     "SQLite · bundled via libsqlite3-sys",
     "SQLite is in the public domain. See https://sqlite.org/copyright.html",

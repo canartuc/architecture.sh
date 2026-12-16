@@ -10,6 +10,57 @@ pub fn sample() -> Result<Run> {
     );
     Run::new("demo".into(), 1, p)
 }
+pub const EXAMPLE: &str = "Give sign-off its own handoff component";
+pub const CORRECTION: &str = "Verify the corrected evidence link before sign-off";
+
+pub fn suggestion(r: &Run, change: ChangeRequest) -> Result<Run> {
+    let mut plan = r.plan.clone();
+    let p = &mut plan.proposal;
+    if change.text == EXAMPLE && !p.parts.iter().any(|part| part.id == "handoff") {
+        p.parts.push(Part {
+            id: "handoff".into(),
+            name: "Handoff".into(),
+            slice: "Review".into(),
+            purpose: "Present the verified brief for the final decision.".into(),
+        });
+        p.edges.push(Edge {
+            from: "evidence".into(),
+            to: "handoff".into(),
+            relation: "verified".into(),
+        });
+        p.jobs
+            .iter_mut()
+            .find(|job| job.id == "signoff")
+            .unwrap()
+            .part = "handoff".into();
+    } else {
+        // The offline demo doesn't interpret arbitrary free text. Keep it as
+        // a literal instruction on the chosen task or plan.
+        let target = if r.phase == Phase::Blocked {
+            Some("audit")
+        } else {
+            change.assignment.as_deref()
+        };
+        let note = if let Some(id) = target {
+            &mut p.jobs.iter_mut().find(|job| job.id == id).unwrap().task
+        } else {
+            &mut p.plan
+        };
+        note.push_str(&format!("\n{}", change.text));
+    }
+    plan.change_request = Some(change);
+    plan.sync();
+    let mut next = Run::new(r.id.clone(), r.revision + 1, plan)?;
+    if r.phase == Phase::Blocked {
+        next.demo_step = r.demo_step;
+        for (id, task) in &r.tasks {
+            if task.status == Status::Passed {
+                next.tasks.insert(id.clone(), task.clone());
+            }
+        }
+    }
+    Ok(next)
+}
 pub fn send(to: &str, key: &str, kind: Kind, body: &str, required: &str, reply_to: u64) -> Send {
     Send {
         to: to.into(),
@@ -91,7 +142,7 @@ pub fn step(r: &mut Run) -> Result<()> {
         }
         4 => {
             if r.tasks["write"].status != Status::Pending {
-                bail!("Press ! and answer the question");
+                bail!("Press Enter, type your answer, then Enter to send");
             }
             r.ack("write", &[4]);
             r.resolve("write", 3)?;

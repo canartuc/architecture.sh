@@ -1,26 +1,24 @@
  architecture.sh   /   Markdown review brief                                              DEMO · r1 · Running
 
- ARCHITECT                      │ g Architecture  o Order  p Plan  M Messages  ! Questions             1 needs you
+ ARCHITECT                      │ g Architecture  o Order  p Plan  M Messages  ! Questions             1 open · !
    Claude Code                  │
                                 │   ╭───────────────────────────────╮               ╔═══════════════════════════════╗
    DESIGN                       │   │       1 Brief template        │   sections    ║       2 Change summary        ║
    Brief template               │   │            Design             │━━━━━━━━━━━━━━▶║           Analysis            ║
-    Design    claude Passed     │   │            Passed             │               ║           Needs you           ║
+    Design    claude ✅ Passed  │   │           ✅ Passed           │               ║         🙋 Needs you          ║
    ANALYSIS                     │   ╰───────────────────────────────╯               ╚═══════════════════════════════╝
    Change summary               │                                                              ▲    ┃    Markdown
-    Build     claude YOU        │                                            ┏━━feedback━━━━━━━┛    ┃
-    Review    codex  Pending    │                                            ┃                      ┃
+    Build     claude 🙋 YOU     │                                            ┏━━feedback━━━━━━━┛    ┃
+    Review    codex  ⏳ Pending │                                            ┃                      ┃
    DELIVERY                     │                                            ┃                      ┃
    Brief assembly               │                         ┏━━━━━━━━━━━━━━━━━━┛                      ▼
-    Build     codex  Running    │   ╭───────────────────────────────╮               ╭───────────────────────────────╮
+    Build     codex  🏃 Running │   ╭───────────────────────────────╮               ╭───────────────────────────────╮
    REVIEW                       │   │       4 Evidence check        │     links     │       3 Brief assembly        │
    Evidence check               │   │            Review             │◀──────────────│           Delivery            │
-    Security  codex  Pending    │   │        claude + codex         │               │            Running            │
-    Sign-off  claude Pending    │   ╰───────────────────────────────╯               ╰───────────────────────────────╯
+    Security  codex  ⏳ Pending │   │        claude + codex         │               │          🏃 Running           │
+    Sign-off  claude ⏳ Pending │   ╰───────────────────────────────╯               ╰───────────────────────────────╯
                                 │
-                                │ write → You   Should the summary compare against main or the last release?   Enter
-                                │ reply
-                                │ Summarize changes in Markdown. · Waiting
+                                │ Summarize changes in Markdown. · 💬 Waiting
                                 │ Scope SUMMARY.md   ·   Check Link the change
                                 │ Skills Release It!, Tracer Bullets
                                 │ Requested Claude Code / default / default   ·   Reported unknown
@@ -29,8 +27,10 @@
                                 │ 4 Evidence check → 2 Change summary   ·   feedback
                                 │
                                 │
+                                │
+                                │
   Claude Code  ·  Change summary / Build  ·  write  ·  offline  ·  turn 1 ─────────────────────────────────────────────
- › Press / to prompt this agent
- Message #3 write → human · Question
- Space step   Enter reply   ←/→ history   r reset   ↑/↓ agent
- / prompt  ! questions  M messages  J/K scroll  ? keys  Esc map  q detach
+ › write asks  Should the summary compare against main or the last release?
+ Enter to answer   →   type your reply   →   Enter to send
+ Space step   ←/→ history   r reset   ↑/↓ agent   ! questions
+ Ctrl+P commands   / prompt   ! questions   M messages   ? keys   q detach

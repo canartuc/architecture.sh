@@ -8,20 +8,29 @@ import re
 import subprocess
 import tarfile
 import tempfile
+import zipfile
 
 P = pathlib.Path
 root = P(__file__).resolve().parents[1]
 dist = root / "dist"
-binary = next(dist.glob("archsh-v*-aarch64-apple-darwin.tar.gz"))
+version = re.search(r"^version=(.+)", (dist / "install.sh").read_text(), re.MULTILINE)[
+    1
+]
+binary = dist / f"archsh-v{version}-aarch64-apple-darwin.tar.gz"
+src = dist / f"archsh-v{version}-source.tar.gz"
+offline = dist / f"archsh-v{version}-aarch64-apple-darwin-offline.zip"
 hits = set()
 trace = re.compile(r"^\++archsh-line-(\d+): ", re.MULTILINE)
 with tempfile.TemporaryDirectory() as temp:
     prefix = P(temp) / "custom path"
     app = prefix / "bin/archsh"
 
-    def install(*extra, ok=True, env=None):
+    standalone = P(temp) / "standalone installer.sh"
+    standalone.write_bytes((dist / "install.sh").read_bytes())
+
+    def install(*extra, ok=True, env=None, script=standalone):
         result = subprocess.run(
-            ["/bin/sh", "-x", dist / "install.sh", "--prefix", prefix, *extra],
+            ["/bin/sh", "-x", script, "--prefix", prefix, *extra],
             check=False,
             capture_output=True,
             text=True,
@@ -37,11 +46,33 @@ with tempfile.TemporaryDirectory() as temp:
     install("--help")
     install("--bogus", ok=False)
     install("--archive", ok=False)
+    assert "missing archive" in install("--archive", "", ok=False)
     install("--prefix", ok=False)
+    assert "dedicated prefix" in install("--prefix", "", ok=False)
+    # No home directory is needed once a prefix is given.
+    install("--help", env={"PATH": os.environ["PATH"]})
     install("--prefix", "relative", ok=False)
     install("--prefix", "/", ok=False)
     install("--prefix", str(prefix) + "/../outside", ok=False)
     install("--uninstall", "--archive", binary, ok=False)
+    with zipfile.ZipFile(offline) as package:
+        assert set(package.namelist()) == {
+            f"archsh-v{version}/{name}"
+            for name in (
+                "INSTALL.txt",
+                "LICENSE",
+                "install.sh",
+                binary.name,
+                "SHA256SUMS",
+            )
+        }
+        package.extractall(temp)
+    folder = P(temp) / f"archsh-v{version}"
+    subprocess.run(["shasum", "-a", "256", "-c", "SHA256SUMS"], cwd=folder, check=True)
+    assert (folder / "install.sh").read_bytes() == standalone.read_bytes()
+    assert (folder / binary.name).read_bytes() == binary.read_bytes()
+    install(script=folder / "install.sh")
+    assert app.is_symlink()
     install("--prefix", str(prefix) + "/", "--archive", binary)
     assert app.is_symlink()
     assert (
@@ -49,6 +80,43 @@ with tempfile.TemporaryDirectory() as temp:
     )
     install("--archive", binary)
     original = app.read_bytes()
+    install(script=dist / "install.sh")
+    install(script=root / "install.sh")
+    assert app.read_bytes() == original
+    # Follow INSTALL.txt in a fresh home without the developer's PATH or preferences.
+    profile = P(temp) / "new machine"
+    profile.mkdir()
+    blocked = P(temp) / "blocked tools"
+    blocked.mkdir()
+    for tool in ("brew", "curl", "wget", "git", "cargo", "claude", "codex"):
+        stub = blocked / tool
+        stub.write_text('#!/bin/sh\necho "$0" >> "$HOME/attempted"\nexit 85\n')
+        stub.chmod(0o755)
+    child_env = {
+        "HOME": str(profile),
+        "PATH": f"{blocked}:/usr/bin:/bin:/usr/sbin:/sbin",
+    }
+
+    def offline_command(*args):
+        return subprocess.check_output(
+            args, env=child_env, text=True, cwd=folder, timeout=30
+        )
+
+    offline_command("sh", "install.sh")
+    fresh_app = profile / ".local/bin/archsh"
+    assert fresh_app.read_bytes() == original
+    assert "JetBrains Mono Nerd Font" in offline_command(fresh_app, "font")
+    assert not (profile / "Library/Fonts").exists()
+    offline_command(fresh_app, "font", "install")
+    offline_command("sh", "install.sh", "--uninstall")
+    assert not fresh_app.exists() and not fresh_app.is_symlink()
+    assert not (profile / "attempted").exists()
+    assert not (profile / ".zshrc").exists()
+    for face in ("Regular", "Bold"):
+        name = f"JetBrainsMonoNerdFont-{face}.ttf"
+        assert (profile / "Library/Fonts" / name).read_bytes() == (
+            root / "assets/fonts" / name
+        ).read_bytes()
     on_path = dict(os.environ, PATH=str(app.parent) + ":" + os.environ["PATH"])
     assert "Try archsh demo --question" in install("--archive", binary, env=on_path)
     directory = P(os.readlink(app)).parent
@@ -60,14 +128,45 @@ with tempfile.TemporaryDirectory() as temp:
     )
     marker = directory / ".archsh-install"
     saved = marker.read_bytes()
-    marker.write_text("unknown\n")
-    install("--uninstall", ok=False)
-    install("--archive", binary, ok=False)
-    assert app.read_bytes() == original
-    marker.write_bytes(saved)
+    for content in ("unknown\n", "abc123\n", ""):
+        marker.write_text(content)
+        assert "unrecognized build" in install("--uninstall", ok=False)
+        install("--archive", binary, ok=False)
+        assert app.read_bytes() == original
+    # Another build of this version blocks the install. The same installer
+    # removes it, so the user is never left without a way forward.
+    marker.write_text("0" * 64 + "\n")
+    assert "--uninstall first" in install("--archive", binary, ok=False)
+    install("--uninstall")
+    assert not app.is_symlink() and not directory.exists()
+    install("--archive", binary)
+    assert app.read_bytes() == original and marker.read_bytes() == saved
+    # A browser download is quarantined. Nothing installed may inherit the
+    # mark, or macOS refuses to run the binary. The flags say "approved", so
+    # even a regression here cannot raise a system dialog.
+    downloaded = P(temp) / "downloads" / binary.name
+    downloaded.parent.mkdir()
+    downloaded.write_bytes(binary.read_bytes())
+    subprocess.run(
+        ["xattr", "-w", "com.apple.quarantine", "00c1;00000000;Safari;", downloaded],
+        check=True,
+    )
+    browser = P(temp) / "from browser"
+    install("--prefix", browser, "--archive", downloaded)
+    installed = list((browser / "lib/archsh" / version).iterdir())
+    assert len(installed) == 7
+    for item in installed:
+        marks = subprocess.check_output(["xattr", item], text=True)
+        assert "com.apple.quarantine" not in marks, item
+    install("--prefix", browser, "--uninstall")
     invalid = P(temp) / "bad.tar.gz"
     invalid.write_bytes(b"wrong")
     assert "mismatch" in install("--archive", invalid, ok=False)
+    sibling = standalone.parent / binary.name
+    sibling.write_bytes(b"corrupt")
+    assert "mismatch" in install(ok=False)
+    install("--archive", binary)
+    sibling.unlink()
     assert app.read_bytes() == original
     install("--uninstall")
     assert not app.exists() and not app.is_symlink()
@@ -136,13 +235,17 @@ exit 2
     uname.write_text("#!/bin/sh\necho Linux\n")
     assert "macOS" in install(env=env, ok=False)
     for name in ["LICENSE", "ENTERPRISE.md", "THIRD-PARTY-NOTICES.txt"]:
-        for archive in dist.glob("*.tar.gz"):
+        for archive in (binary, src):
             with tarfile.open(archive) as tar:
                 assert tar.extractfile(name).read() == (root / name).read_bytes()
+    notices = (root / "THIRD-PARTY-NOTICES.txt").read_text()
+    for palette in (root / "docs/theme-licenses").glob("*.txt"):
+        assert palette.read_text().strip() in notices
+    for font in (root / "docs/font-licenses").glob("*.txt"):
+        assert font.read_text().strip() in notices
     for entry in (dist / "SHA256SUMS").read_text().splitlines():
         sha, path = entry.split()
         assert hashlib.sha256((dist / path).read_bytes()).hexdigest() == sha
-    src = next(dist.glob("archsh-v*-source.tar.gz"))
     for package in (src, binary):
         with tarfile.open(package) as tar:
             assert tar.getnames() == sorted(set(tar.getnames()), key=P)
@@ -161,6 +264,10 @@ exit 2
             "scripts/archive.py",
             "scripts/coverage.sh",
             "src/main.rs",
+            "src/ui/terminal.js",
+            "assets/fonts/JetBrainsMonoNerdFont-Regular.ttf",
+            "assets/fonts/JetBrainsMonoNerdFont-Bold.ttf",
+            "docs/terminal/themes.html",
             "Cargo.lock",
             "demo/skills/LICENSE",
             ".github/workflows/check.yml",
