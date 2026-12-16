@@ -23,7 +23,7 @@ exe = P(os.getenv("ARCHSH_EXE", root / "target/debug/archsh")).resolve()
 
 
 class Project:
-    def __init__(self):
+    def __init__(self, object_format="sha1"):
         self.temp = tempfile.TemporaryDirectory()
         self.base = P(self.temp.name).resolve()
         self.repo = self.base / "repo with spaces"
@@ -56,7 +56,8 @@ class Project:
             f = self.bin / name
             shutil.copyfile(root / "tests/fake_cli.py", f)
             f.chmod(0o755)
-        self.git("init", "-q")
+        self.git("init", "-q", f"--object-format={object_format}")
+        assert self.git("rev-parse", "--show-object-format").strip() == object_format
         self.git("config", "user.name", "Fixture")
         self.git("config", "user.email", "fixture@local.invalid")
         (self.repo / "empty.csv").write_text("heading\n")

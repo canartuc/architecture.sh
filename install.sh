@@ -3,7 +3,7 @@
 set -eu
 umask 022
 version=0.1.0
-sha256=4ce4232e914198a12325920775e3c626a0c517a8cc761934ab801bec0d5508e2
+sha256=59c45a01eb5f826e73ff4f92a9ffd6b003c9e141e626063ec368b0b938eaa558
 prefix=${ARCHSH_PREFIX:-"$HOME/.local"}
 archive=
 mode=install

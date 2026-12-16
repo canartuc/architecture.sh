@@ -468,6 +468,44 @@ fn limits_and_child_failures() -> Result<()> {
 }
 
 #[test]
+fn private_worktrees_keep_the_parent_object_format() -> Result<()> {
+    use super::git::*;
+    for (format, length) in [("sha1", 40), ("sha256", 64)] {
+        let parent = tempfile::tempdir()?;
+        let private = tempfile::tempdir()?;
+        let root = parent.path();
+        command(root, &["init", "-q", &format!("--object-format={format}")])?;
+        command(root, &["commit", "-qm", "base", "--allow-empty"])?;
+        let mut r = sample()?;
+        r.plan.base = head(root)?;
+        r.approve(&r.digest())?;
+        assert_eq!(r.plan.base.len(), length);
+        let repo = Repo::path(private.path(), &r);
+        repo.init(root, &r)?;
+        repo.init(root, &r)?;
+        assert_eq!(
+            command(&repo.dir, &["rev-parse", "--show-object-format"])?,
+            format
+        );
+        let job = r.plan.job("design")?;
+        let base = repo.prepare(&r, job)?;
+        assert_eq!(base, r.plan.base);
+        let edit = Edit {
+            path: "template.md".into(),
+            content: "# Brief\n".into(),
+        };
+        let (result, paths) = repo.apply(job, &base, &[edit])?;
+        assert_eq!(paths, ["template.md"]);
+        assert_eq!(result.len(), length);
+        r.integrated = result;
+        assert!(repo.diff(&r, None)?.contains("+# Brief"));
+        assert_eq!(head(root)?, base);
+        assert!(!root.join("template.md").exists());
+    }
+    Ok(())
+}
+
+#[test]
 fn worktree_conflicts_and_quarantine() -> Result<()> {
     use super::{engine, git::*};
     use std::{fs, os::unix::fs::symlink};

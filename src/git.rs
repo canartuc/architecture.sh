@@ -118,7 +118,18 @@ impl Repo {
         );
         fs::create_dir_all(&self.dir)?;
         if !self.dir.join("HEAD").exists() {
-            command(&self.dir, &["init", "--bare", "--quiet"])?;
+            // A fetch between stores with different object formats cannot
+            // preserve the exact commit approved by the user.
+            let format = command(root, &["rev-parse", "--show-object-format"])?;
+            command(
+                &self.dir,
+                &[
+                    "init",
+                    "--bare",
+                    "--quiet",
+                    &format!("--object-format={format}"),
+                ],
+            )?;
         }
         command(
             &self.dir,

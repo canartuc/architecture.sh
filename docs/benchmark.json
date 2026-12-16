@@ -2,19 +2,19 @@
   "offline": {
     "host": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
     "terminal": "120x36 PTY",
-    "warm_first_paint_ms": 6.70489550975617,
+    "warm_first_paint_ms": 7.674312510062009,
     "idle_core_percent": 0.0,
-    "idle_rss_mib": 5.265625,
-    "peak_rss_mib": 5.796875,
-    "key_to_first_output_ms_p95": 0.40270801400765777,
-    "key_to_complete_frame_ms_p95": 0.4816250002477318,
-    "tree_idle_rss_mib": 5.265625,
+    "idle_rss_mib": 5.390625,
+    "peak_rss_mib": 5.90625,
+    "key_to_first_output_ms_p95": 1.9900830229744315,
+    "key_to_complete_frame_ms_p95": 2.111582987708971,
+    "tree_idle_rss_mib": 5.390625,
     "tree_processes": 1
   },
   "fixture_run": {
-    "samples": 58,
+    "samples": 55,
     "peak_observed_processes": 4,
-    "peak_sampled_tree_rss_mib": 37.03125,
-    "dashboard_peak_rss_mib": 18.625
+    "peak_sampled_tree_rss_mib": 55.59375,
+    "dashboard_peak_rss_mib": 18.734375
   }
 }

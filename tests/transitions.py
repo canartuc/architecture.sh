@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from e2e import Project
 
-p = Project()
+p = Project(object_format="sha256")
 try:
     p.env["FIXTURE"] = "move-while-planning"
     p.log.write_text("")
@@ -69,6 +69,7 @@ try:
     file.write_text(json.dumps(data))
     p.run("revise", key, file)
     p.approve(key)
+    assert len(p.state(key)["integrated"]) == 64
     assert "template.md" in p.run("diff", key, "design")
     p.env["FIXTURE"] = "ask"
     sample = json.loads(p.sample.read_text())

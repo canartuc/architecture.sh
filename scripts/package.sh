@@ -11,7 +11,9 @@ test "$(uname -m)" = arm64
 test "$(uname -s)" = Darwin
 if grep -iE 'draft|\[FULL LEGAL NAME|\[VERIFIED CONTACT' LICENSE ENTERPRISE.md; then echo 'License is unfinished' >&2; exit 1; fi
 grep -Fq "version=$version" install.sh
-cargo build --release --locked
+# Keep the Mach-O UUID for diagnostics and ask the linker to ignore
+# incidental build metadata when generating the final executable.
+cargo rustc --release --locked --bin archsh -- -Clink-arg=-Wl,-reproducible
 python3 scripts/notices.py
 mkdir -p dist
 stage=$(mktemp -d "$PWD/target/release-stage.XXXXXXXX")
