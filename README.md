@@ -1,39 +1,74 @@
 # architecture.sh
 
-Plan a change, assign work to Claude Code and Codex, then review the result in your terminal. The map shows how components fit together. A separate work order shows which assignments can run in parallel. You control approval and integration.
+**Describe a change. Read the plan as a map. Approve one exact revision. Claude Code and Codex do the work in isolated worktrees, and you review the patch.**
+
+[![macOS](https://github.com/canartuc/architecture.sh/actions/workflows/check.yml/badge.svg)](https://github.com/canartuc/architecture.sh/actions/workflows/check.yml)
 
 **v0.2.0 · macOS Apple Silicon · source-available** under the [Community License v1.0](LICENSE). See [enterprise eligibility](ENTERPRISE.md). The executable is `archsh`.
 
-Select a part to highlight its connections. Press **R** to revise the flow with Claude Code or Codex, or **E** for a manual edit. **Ctrl+P** opens a command palette that you can browse by category or search. Each assignment shows its state with a mark, and the mark of a running turn moves. The app bundles [seven fonts](docs/fonts.md) and [ten themes](docs/themes.md). JetBrains Mono Nerd Font is the default.
+![The architecture map of the offline demo. Part 2 is selected and waits for an answer.](docs/screenshots/map.png)
 
-In this 80 × 24 terminal, part 2 is waiting for you. Press **Enter**, type `main`, then press **Enter** to send.
+This is the offline demo, `archsh demo --question`. Part 2 is waiting for you. Press **Enter**, type `main`, then press **Enter** to send. Press **1–4** to select a part and highlight its connections. The demo needs no network, no Git and no provider login.
 
-```text
- architecture.sh   /   Markdown review brief      DEMO · r1 · Running
+## What you get
 
- g Architecture  o Order  p Plan  M Messages  ! Questions      1 open · !
+- **A plan you can read.** The map shows the parts that a change works on and the relationships that the architect names between them. A separate work order shows which assignments can run in parallel.
+- **Nothing starts without you.** You approve one exact revision by typing its eight characters. A changed plan or a moved Git base cancels the approval.
+- **Two providers in one run.** Give each assignment to Claude Code or Codex. Agents can ask each other, the architect or you.
+- **Your checkout stays as it is.** Results land in isolated Git worktrees. The app never merges and never pushes.
+- **All of it in the terminal.** One prompt bar, a command palette, [ten themes](docs/themes.md) and [seven bundled fonts](docs/fonts.md). It fits a terminal of 80 × 24 and uses the room of a larger one.
 
-   ╭───────────────────────────╮               ╔═══════════════════════════╗
-   │     1 Brief template      │   sections    ║     2 Change summary      ║
-   │         ✅ Passed         │━━━━━━━━━━━━━━▶║       🙋 Needs you        ║
-   ╰───────────────────────────╯               ╚═══════════════════════════╝
-                                                        ▲    ┃   Markdown
-                                        ┏━━feedback━━━━━┛    ┃
-                                        ┃                    ┃
-                       ┏━━━━━━━━━━━━━━━━┛                    ▼
-   ╭───────────────────────────╮               ╭───────────────────────────╮
-   │     4 Evidence check      │     links     │     3 Brief assembly      │
-   │      claude + codex       │◀──────────────│        🏃 Running         │
-   ╰───────────────────────────╯               ╰───────────────────────────╯
+## How it works
 
- Summarize changes in Markdown. · 💬 Waiting
- Scope SUMMARY.md   ·   Check Link the change
-  Claude Code  ·  Change summary / Build  ·  write  ·  offline  ·  turn 1 ─────
- › write asks  Should the summary compare against main or the last release?
- Enter to answer   →   type your reply   →   Enter to send
- Space step   ←/→ history   r reset   ↑/↓ agent   ! questions
- Ctrl+P commands   / prompt   ! questions   M messages   ? keys   q detach
-```
+1. **Describe the change.** Run `archsh new` in a Git checkout and check the exact planning payload before you send it.
+2. **The architect proposes.** The Claude Code or Codex CLI that you already use returns parts, relationships and assignments.
+3. **You review and approve.** Change models, effort, skills and message routes first. A proposal alone cannot start workers.
+4. **Workers run.** The runner checks every dispatch against the approved plan. Each agent gets scoped text files and returns edits and evidence.
+5. **You inspect the patch.** `archsh diff` prints it. You decide what to integrate.
+
+## A tour
+
+Every picture below is a frame of the offline demo, so you can reach each one yourself.
+
+### See what runs when
+
+![The execution order. Six assignments with their prerequisites and a status mark each.](docs/screenshots/order.png)
+
+**o** shows assignments and their prerequisites. An arrow points from a prerequisite to the job that consumes it. Each assignment carries a mark: ⏳ Pending, 🏃 Running, 💬 Waiting, ✅ Passed, ❌ Failed and ❓ Unknown. 🙋 marks a question for you. The mark of a running turn moves, so a working agent is visibly active.
+
+### Change the flow with a prompt
+
+![A proposed revision. A new Handoff part is highlighted and the changes are listed below the map.](docs/screenshots/revision.png)
+
+In a live project, select an assignment or press **0** for the whole flow. Press **R** and type a change, such as “Add a read-only documentation review after the writer and before sign-off.” Press **Enter** to inspect the request, including the previous proposal and committed context. Use **Tab** to switch architect, **F2** for the model and **F3** for supported effort. **Y** sends one planning request using your provider quota.
+
+Compare **g** architecture, **o** order, **d** changes and **p** full plan. **Esc** returns to your prompt. **Enter** saves a new revision. The previous revision remains available with **←**. Use **E** to edit the plan directly in your editor. [Workflow details](docs/workflow.md)
+
+### Approve one exact revision
+
+![The approval screen. It lists the plan and asks for eight characters.](docs/screenshots/approval.png)
+
+Press **a**. Read the summary and the full digest, type the eight displayed characters and press **Enter**. Pasted codes, ordinary messages, earlier approvals and program output cannot authorize a revision. Saving a new revision always needs a fresh approval.
+
+### Follow the conversation
+
+![The message timeline. A peer question, its answer and a question for the human.](docs/screenshots/messages.png)
+
+**M** opens the timeline of messages between agents, the architect and you. **F** filters by name, **u** limits the list to unresolved threads and **h** holds or releases queued delivery. **!** lists the questions that wait for you. Press **Enter** on one to answer it. A message cannot approve a revision, change a scope or grant a permission.
+
+### Find any command
+
+![The command palette, open on the Appearance category.](docs/screenshots/palette.png)
+
+Press **Ctrl+P** or **:**. The palette opens on its categories, such as Appearance, Agent and View. **Enter** or **→** opens a category. Some entries are pages with their own list, such as the themes, the fonts and the agent settings. **←** closes an entry or returns to the one above. To search, type `theme`, `font`, `model`, `effort`, `skills` or `questions`. Use **↑/↓** to select, **Enter** to run and **Esc** to dismiss. Searching for a name such as `Nord` or `IBM Plex Mono` jumps to that preview. The palette shows the commands and shortcuts available in the current view. Inside an editor, **Ctrl+P** preserves the draft and **:** stays literal.
+
+### Pick a look
+
+![Six of the ten themes: Catppuccin Mocha, Dracula, Nord, Gruvbox Dark, Solarized Light and GitHub Light.](docs/screenshots/themes.png)
+
+Run `archsh gallery` or search for `gallery` in the palette. The [offline gallery](docs/terminal/themes.html) shows the map, reply bar and proposed revision in every theme and font. No font downloads or provider logins are needed. In the app, preview a theme or font with **↑/↓** and press **Enter** to save. **Esc** cancels. Automatic colors respect `NO_COLOR`.
+
+Direct Apple Terminal sessions load JetBrains Mono Nerd Font temporarily for the current tab and restore the old font on exit. Elsewhere, open **Change font**, press **i** and confirm to install for your user, then select `JetBrainsMono Nerd Font` in your terminal profile. See [font setup](docs/fonts.md) for SSH, opt-out and manual configuration.
 
 ## Install
 
@@ -61,7 +96,7 @@ cargo build --release --locked
 ./target/release/archsh demo
 ```
 
-## Try the offline workflow
+## Try the offline demo
 
 ```sh
 archsh --theme tokyo-night demo --question
@@ -71,11 +106,9 @@ archsh --theme tokyo-night demo --question
 
 **Try a revision.** Press **r** to reset the demo. Press **R** to see a sample change. **Enter** previews sign-off in its own component, **d** shows the changes, and **g** brings the diagram back. **Esc** returns to the draft. **Enter** saves a revision for approval. The offline demo illustrates one structural change and treats custom text as a literal instruction. Live projects send requests to the selected architect after you confirm.
 
-**Find a command.** Press **Ctrl+P** or **:**. The palette opens on its categories, such as Appearance, Agent and View. **Enter** or **→** opens a category. Some entries are pages with their own list, such as the themes, the fonts and the agent settings. **←** closes an entry or returns to the one above. To search, type `theme`, `font`, `model`, `effort`, `skills` or `questions`. Use **↑/↓** to select, **Enter** to run and **Esc** to dismiss. Searching for a name such as `Nord` or `IBM Plex Mono` jumps to that preview. The palette shows the commands and shortcuts available in the current view. Inside an editor, **Ctrl+P** preserves the draft and **:** stays literal.
+**Finish the run.** In the demo, Space simulates each wave, ←/→ navigates previous steps, and the first audit deliberately fails. Press **R**, preview and save the fix with **Enter** twice, then reapprove and finish. The demo has no network access, Git requirement or model charges. For a live project, ←/→ opens saved revisions. Structural JSON edits and CLI handoffs require a live project. The original interaction study is kept in [demo/](demo/).
 
-**Preview the design.** Run `archsh gallery` or search for `gallery` in the palette. The [offline gallery](docs/terminal/themes.html) shows the map, reply bar and proposed revision. No font downloads or provider logins are needed. In the app, preview a theme or font with **↑/↓** and press **Enter** to save. **Esc** cancels. Automatic colors respect `NO_COLOR`.
-
-**Use the default font on a fresh machine.** Direct Apple Terminal sessions load JetBrains Mono Nerd Font temporarily for the current tab and restore the old font on exit. Elsewhere, open **Change font**, press **i** and confirm to install for your user, then select `JetBrainsMono Nerd Font` in your terminal profile. See [font setup](docs/fonts.md) for SSH, opt-out and manual configuration.
+## Keys
 
 | Keys | Action |
 | --- | --- |
@@ -95,13 +128,6 @@ archsh --theme tokyo-night demo --question
 | t, q | Resume a stopped session in the foreground, detach the dashboard |
 | ? | Key reference |
 
-In the demo, Space simulates each wave, ←/→ navigates previous steps, and the first audit deliberately fails. Press **R**, preview and save the fix with **Enter** twice, then reapprove and finish. The demo has no network access, Git requirement or model charges. For a live project, ←/→ opens saved revisions. Structural JSON edits and CLI handoffs require a live project. The original interaction study is kept in [demo/](demo/).
-
-## Change a flow by prompt
-
-In a live project, select an assignment or press **0** for the whole flow. Press **R** and type a change, such as “Add a read-only documentation review after the writer and before sign-off.” Press **Enter** to inspect the request, including the previous proposal and committed context. Use **Tab** to switch architect, **F2** for the model and **F3** for supported effort. **Y** sends one planning request using your provider quota.
-
-Compare **g** architecture, **o** order, **d** changes and **p** full plan. **Esc** returns to your prompt. **Enter** saves a new revision. Execution needs a separate approval with **a**. The previous revision remains available with **←**. Use **E** to edit the plan directly in your editor. [Workflow details](docs/workflow.md)
 
 ## Work on a repository
 
@@ -128,6 +154,17 @@ archsh messages FEATURE_ID
 archsh diff FEATURE_ID > /tmp/archsh-review.patch
 git apply --check /tmp/archsh-review.patch
 ```
+
+## Know the limits
+
+- The map is the architect's proposal for one change. It is not derived from your code, and it draws only parts that an assignment works on.
+- Agents edit whole text files of up to 32 KiB. The app does not run builds or tests, and it does not edit binary files.
+- An agent reports its own checks. Verify them yourself before you integrate a patch.
+- Live requests use your provider quota. Each provider has its own terms and limits.
+
+The [workflow guide](docs/workflow.md) has the full list, and a table of what to do [when a run stops](docs/workflow.md#when-a-run-stops).
+
+## License
 
 Use `archsh --license` for the bundled terms. Contact [Can Artuc](mailto:c@canartuc.com) for enterprise use.
 

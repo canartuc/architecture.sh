@@ -123,6 +123,9 @@ with tempfile.TemporaryDirectory() as temp:
     guide = (directory / "README.md").read_text()
     assert "](docs/" not in guide and "](demo/)" not in guide
     assert f"/blob/v{directory.name}/docs/workflow.md" in guide
+    # A picture must load as an image, not as a page about the image.
+    assert f"](https://github.com/canartuc/architecture.sh/raw/v{directory.name}/docs/screenshots/map.png)" in guide
+    assert "/blob/v" + directory.name + "/docs/screenshots/" not in guide
     assert (
         "The Rust Standard Library" in (directory / "RUST-STD-NOTICES.html").read_text()
     )

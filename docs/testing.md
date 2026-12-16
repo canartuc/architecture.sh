@@ -32,7 +32,7 @@ Packaging the same files twice in one checkout produced matching hashes. A separ
 
 The coverage script builds the product and unit test binary with the Rust compiler's coverage instrumentation. It runs 65 unit tests and the acceptance, export, terminal, CLI and transition suites. The gate checks all Rust source files, including test modules, counts each executable file and line pair once across the two binaries using LLVM's LCOV export, and checks all reported functions. Inspect `target/coverage/coverage.lcov`, `lines.txt` and `report.txt` for the underlying data. `--unit` runs only the Rust unit tests. That shorter run does not include end-to-end paths.
 
-The terminal adapter tests use Node.js with built-in test coverage. The offline preview tests use Chrome. Set `CHROME` to another Chromium executable if needed. Both tools are used only for development. The packaged dashboard has no Node.js, Python or Homebrew dependency.
+The terminal adapter tests use Node.js with built-in test coverage. The offline preview tests use Chrome. Set `CHROME` to another Chromium executable if needed. `python3 scripts/screenshots.py` renders the README pictures from frames of the offline demo with tmux and Chrome. The gallery test checks that every picture in the README exists. Both tools are used only for development. The packaged dashboard has no Node.js, Python or Homebrew dependency.
 
 To repeat the desktop check on an unlocked Mac, run the following command. It opens a dedicated Apple Terminal window, changes the tab’s font, verifies that the profile and font size stay intact, then exits the demo and checks restoration. The last argument must be a new test directory. macOS may request Automation access.
 

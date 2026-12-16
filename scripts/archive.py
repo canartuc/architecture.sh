@@ -106,6 +106,7 @@ if __name__ == "__main__":
         repo = "https://github.com/canartuc/architecture.sh"
         guide.write_text(
             guide.read_text()
+            .replace("](docs/screenshots/", f"]({repo}/raw/v{version}/docs/screenshots/")
             .replace("](docs/", f"]({repo}/blob/v{version}/docs/")
             .replace("](demo/)", f"]({repo}/tree/v{version}/demo)")
         )

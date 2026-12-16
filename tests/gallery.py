@@ -2,6 +2,7 @@
 
 import html
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -111,3 +112,9 @@ with tempfile.TemporaryDirectory() as work:
                 out.stdout[index : index + 145] if index != -1 else out.stderr[-280:]
             )
         print("Offline gallery passed 210 display combinations at", size)
+# Every picture that the README shows is a PNG in the repository.
+pictures = re.findall(r"!\[[^\]]+\]\((docs/[^)]+)\)", (root / "README.md").read_text())
+assert len(pictures) == 7 and len(set(pictures)) == 7, pictures
+for picture in pictures:
+    assert (root / picture).read_bytes().startswith(b"\x89PNG"), picture
+print("README shows", len(pictures), "pictures")
