@@ -1,0 +1,6 @@
+archsh 0.1.0 · macos aarch64
+Claude Code · 2.1.348 (Claude Code) · structured true · native plan flag true · subscription login detected
+Codex · codex-cli 0.178.0 · structured true · native plan flag false · subscription login detected
+Git · git version 2.56.1
+SQLite · 3.50.2
+No inference requested. Availability and quotas depend on your account.

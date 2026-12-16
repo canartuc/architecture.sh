@@ -1,0 +1,21 @@
+{
+ "plan":"Build a Markdown review brief from a pinned Git snapshot. Link claims to tests and leave the final decision to the human.",
+ "questions":[], "risks":["A changed base invalidates evidence."],
+ "parts":[
+ {"id":"template","slice":"Design","name":"Brief template","purpose":"Define sections for evidence and pending checks."},
+ {"id":"summary","slice":"Analysis","name":"Change summary","purpose":"Describe the selected change and cite evidence."},
+ {"id":"assembly","slice":"Delivery","name":"Brief assembly","purpose":"Present the brief to its reviewer."},
+ {"id":"evidence","slice":"Review","name":"Evidence check","purpose":"Verify links against the pinned revision."}],
+ "edges":[
+ {"from":"template","to":"summary","relation":"sections"},
+ {"from":"summary","to":"assembly","relation":"Markdown"},
+ {"from":"assembly","to":"evidence","relation":"links"},
+ {"from":"evidence","to":"summary","relation":"feedback"}],
+ "jobs":[
+ {"id":"design","part":"template","role":"Design","cli":"claude","task":"Define the brief template.","writes":true,"paths":["template.md"],"references":[],"outputs":["template.md"],"checks":["Includes evidence"],"needs":[]},
+ {"id":"write","part":"summary","role":"Build","cli":"claude","task":"Summarize changes in Markdown.","writes":true,"paths":["SUMMARY.md"],"references":[],"outputs":["SUMMARY.md"],"checks":["Link the change"],"needs":["design"]},
+ {"id":"inspect","part":"summary","role":"Review","cli":"codex","task":"Compare the claims to the snapshot.","writes":false,"paths":["SUMMARY.md"],"references":[],"outputs":["Findings"],"checks":["Check claims"],"needs":["write"]},
+ {"id":"assemble","part":"assembly","role":"Build","cli":"codex","task":"Assemble the review brief.","writes":true,"paths":["REVIEW.md"],"references":[],"outputs":["REVIEW.md"],"checks":["Open tasks listed"],"needs":["design"]},
+ {"id":"audit","part":"evidence","role":"Security","cli":"codex","task":"Check for sensitive content.","writes":false,"paths":["REVIEW.md","SUMMARY.md"],"references":[],"outputs":["Audit"],"checks":["No secrets"],"needs":["inspect","assemble"]},
+ {"id":"signoff","part":"evidence","role":"Sign-off","cli":"claude","task":"Verify the result.","writes":false,"paths":["REVIEW.md"],"references":[],"outputs":["Decision"],"checks":["Confirm links"],"needs":["audit"]}]
+}

@@ -1,0 +1,24 @@
+ architecture.sh   /   Markdown review brief      DEMO · r1 · Running
+
+ g Architecture  o Order  p Plan  M Messages  ! Questions      1 needs you
+
+   ╭───────────────────────────╮               ╔═══════════════════════════╗
+   │     1 Brief template      │   sections    ║     2 Change summary      ║
+   │          Passed           │━━━━━━━━━━━━━━▶║         Needs you         ║
+   ╰───────────────────────────╯               ╚═══════════════════════════╝
+                                                        ▲    ┃   Markdown
+                                        ┏━━feedback━━━━━┛    ┃
+                                        ┃                    ┃
+                       ┏━━━━━━━━━━━━━━━━┛                    ▼
+   ╭───────────────────────────╮               ╭───────────────────────────╮
+   │     4 Evidence check      │     links     │     3 Brief assembly      │
+   │      claude + codex       │◀──────────────│          Running          │
+   ╰───────────────────────────╯               ╰───────────────────────────╯
+
+ write → You   Should the summary compare against main or the last release?
+ Enter reply
+  Claude Code  ·  Change summary / Build  ·  write  ·  offline  ·  turn 1 ─────
+ › Press / to prompt this agent
+ Message #3 write → human · Question
+ Space step   Enter reply   ←/→ history   r reset   ↑/↓ agent
+ / prompt  ! questions  M messages  J/K scroll  ? keys  Esc map  q detach

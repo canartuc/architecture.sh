@@ -1,0 +1,90 @@
+architecture.sh Community License
+Version 1.0 — effective 16 December 2026
+
+Copyright 2026 Can Artuc
+Licensing contact — c@canartuc.com
+
+1. Scope
+
+“Licensor” means the rights holder identified above. “Software” means the
+original architecture.sh code, documentation, templates and binaries released
+under these terms, including the covered portions of modified copies.
+Third-party components retain their own licenses. These terms confer no rights
+to provider services, subscriptions or trademarks. They do not claim ownership
+of your repositories, prompts or outputs, or extend to independent software
+merely because you used architecture.sh to create it.
+
+2. Community permission
+
+Subject to these conditions, the Licensor grants you a worldwide, royalty-free,
+nonexclusive license to run, copy, study, modify and redistribute the Software
+for eligible uses under section 3. Keep this license and copyright notices
+with every copy, including binary distributions. Identify modified versions
+and preserve these conditions on covered portions. Recipients receive their
+permissions directly from the Licensor. You cannot grant enterprise rights
+on the Licensor's behalf.
+
+3. Eligible use
+
+Individuals may use the Software free of charge for their own purposes,
+including learning, research, hobbies, personal projects and independent
+commercial work. No contribution is required. Students, independent
+developers and freelancers qualify on the same basis. Employment by a large
+company does not disqualify an individual's unrelated personal projects.
+
+Organizations below both enterprise thresholds may use the Software without
+charge. Bona fide nonprofit organizations and educational institutions may
+use it free of charge for their own nonprofit and educational activities.
+Individuals and independent communities may contribute to public open-source
+projects for free.
+
+When work is performed for an employer, client or other organization, assess
+the organization commissioning or directing that work. An individual, small
+supplier, nonprofit or open-source project cannot extend free rights to an
+enterprise using the Software for its business. Incidental use of a publicly
+released output by an enterprise does not by itself make it a client.
+
+4. Enterprise restriction
+
+An enterprise is an organization whose group meets either threshold below.
+
+• 50 or more employees and individual independent contractors combined,
+  counted once per person at the time of use.
+• More than EUR 5,000,000 in consolidated gross revenue in the most recently
+  completed financial year. If no financial year has ended, use revenue
+  since formation. Convert other currencies at the relevant period's average
+  published European Central Bank reference rate if available. Seek written
+  clarification from the Licensor if no such rate is available.
+
+The group includes the organization and all entities directly or indirectly
+controlling, controlled by or under common control with it. Control means
+majority voting power or the power to direct management.
+
+Except for the specific nonprofit and educational uses in section 3 and
+contribution preparation below, use for an enterprise requires prior written
+permission under either a paid enterprise agreement or a contribution-based
+waiver from the Licensor. This includes internal development, testing, reviews,
+automation, services and work performed by employees or contractors on personal
+devices or accounts. No redistribution or sale is necessary for this condition
+to apply. If eligibility changes, obtain permission before continuing.
+
+An enterprise may inspect, build, modify and test the Software solely to
+prepare and submit a contribution to architecture.sh. This narrow permission
+does not cover using it for the enterprise's other projects. Submitting or
+merging a contribution, filing an issue or sponsoring the project does not
+automatically grant a waiver. A waiver must identify the covered entities,
+permitted use, duration and any conditions. When it ends, enterprise use must
+stop unless another applicable permission is in force. A separate written
+agreement controls within its expressly granted scope.
+
+5. Limits
+
+Permissions apply only while you comply with these terms. On loss of
+permission, stop the affected use until eligibility is restored or the
+Licensor gives written permission. Rights that applicable law grants
+independently of this license remain unaffected.
+
+To the extent permitted by law, the Software is supplied as is, without
+warranties of merchantability, fitness for a particular purpose or
+noninfringement. To that extent the Licensor excludes liability for damage
+arising from the Software. Mandatory rights and liabilities remain unaffected.

@@ -1,0 +1,9 @@
+/target/
+/dist/
+.DS_Store
+__pycache__/
+*.profraw
+
+# Local development inputs
+/CODEX-PROMPT.md
+/.ruff_cache/

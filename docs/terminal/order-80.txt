@@ -1,0 +1,24 @@
+ architecture.sh   /   Markdown review brief      DEMO · r1 · Running
+
+ g Architecture  o Order  p Plan  M Messages  ! Questions
+                                                    Prerequisite → dependent
+    ╭────────────────╮         ╭────────────────╮         ╭────────────────╮
+    │     design     │         │     write      │         │    inspect     │
+    │     Passed     │────────▶│    Pending     │────────▶│    Pending     │
+    ╰────────────────╯         ╰────────────────╯         ╰────────────────╯
+             │                                       ┏━━━━━━━━━━┛
+             │                                       ┃
+             │                             ┏━━━━━━━━━┛
+             ▼                             ▼
+    ╭────────────────╮         ╔════════════════╗         ╭────────────────╮
+    │    assemble    │         ║     audit      ║         │    signoff     │
+    │    Running     │━━━━━━━━▶║    Pending     ║━━━━━━━━▶│    Pending     │
+    ╰────────────────╯         ╚════════════════╝         ╰────────────────╯
+
+ write → human   Should the summary compare against main or the last release?
+ Check for sensitive content. · Pending
+  Codex  ·  Evidence check / Security  ·  audit  ·  offline  ·  turn 0 ────────
+ › Press / to prompt this agent
+ Message #4 human → write · Answer
+ Space step   Enter reply   ←/→ history   r reset   ↑/↓ agent
+ / prompt  ! questions  M messages  J/K scroll  ? keys  Esc map  q detach

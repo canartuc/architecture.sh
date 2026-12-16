@@ -1,0 +1,50 @@
+ architecture.sh   /   Markdown review brief                                                                                                          DEMO · r1 · Running
+
+ ARCHITECT                      │ g Architecture  o Order  p Plan  M Messages  ! Questions
+   Claude Code                  │                                                                                                                       Prerequisite → dependent
+                                │          ╭──────────────────────────────────╮         ╭──────────────────────────────────╮         ╭──────────────────────────────────╮
+   DESIGN                       │          │              design              │         │              write               │         │             inspect              │
+   Brief template               │          │       Design · Claude Code       │────────▶│       Build · Claude Code        │────────▶│          Review · Codex          │
+    Design    claude Passed     │          │              Passed              │         │             Pending              │         │             Pending              │
+   ANALYSIS                     │          ╰──────────────────────────────────╯         ╰──────────────────────────────────╯         ╰──────────────────────────────────╯
+   Change summary               │                            │                                                                  ┏━━━━━━━━━━━━━━━━┛
+    Build     claude Pending    │                            │                                                                  ┃
+    Review    codex  Pending    │                            │                                                                  ┃
+   DELIVERY                     │                            │                                                  ┏━━━━━━━━━━━━━━━┛
+   Brief assembly               │                            ▼                                                  ▼
+    Build     codex  Running    │          ╭──────────────────────────────────╮         ╔══════════════════════════════════╗         ╭──────────────────────────────────╮
+   REVIEW                       │          │             assemble             │         ║              audit               ║         │             signoff              │
+   Evidence check               │          │          Build · Codex           │━━━━━━━━▶║         Security · Codex         ║━━━━━━━━▶│      Sign-off · Claude Code      │
+    Security  codex  Pending    │          │             Running              │         ║             Pending              ║         │             Pending              │
+    Sign-off  claude Pending    │          ╰──────────────────────────────────╯         ╚══════════════════════════════════╝         ╰──────────────────────────────────╯
+                                │
+                                │
+                                │
+                                │
+                                │
+                                │ write → human   Should the summary compare against main or the last release?
+                                │ Check for sensitive content. · Pending
+                                │ Waiting for Change summary / Review, Brief assembly / Build
+                                │ Scope REVIEW.md, SUMMARY.md   ·   Check No secrets
+                                │ Skills Release It!, Tracer Bullets
+                                │ Requested Codex / default / default   ·   Reported unknown
+                                │ inspect → audit   ·   prerequisite
+                                │ assemble → audit   ·   prerequisite
+                                │ audit → signoff   ·   prerequisite
+                                │
+                                │
+                                │
+                                │
+                                │
+                                │
+                                │
+                                │
+                                │
+                                │
+                                │
+                                │
+  Codex  ·  Evidence check / Security  ·  audit  ·  offline  ·  turn 0 ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ › Press / to prompt this agent
+ Message #4 human → write · Answer
+ Space step   Enter reply   ←/→ history   r reset   ↑/↓ agent
+ / prompt  ! questions  M messages  J/K scroll  ? keys  Esc map  q detach

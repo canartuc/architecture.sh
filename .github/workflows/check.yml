@@ -1,0 +1,35 @@
+name: macOS
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          test "$(uname -m)" = arm64
+          brew install tmux shellcheck
+          rustup component add clippy rustfmt llvm-tools-preview rust-docs
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: shellcheck install.sh scripts/*.sh
+      - run: |
+          python3 -m venv target/qa-tools
+          target/qa-tools/bin/python -m pip install 'coverage>=7.6,<8'
+          PATH="$PWD/target/qa-tools/bin:$PATH" scripts/check-demo.sh
+      - run: scripts/coverage.sh --require-100
+      - run: |
+          scripts/package.sh
+          cp dist/SHA256SUMS target/first-build
+          scripts/package.sh
+          cmp target/first-build dist/SHA256SUMS
+      - run: python3 tests/installer.py
+      - run: python3 scripts/verify-release.py
+      - run: python3 scripts/bench.py
