@@ -96,9 +96,13 @@ with tempfile.TemporaryDirectory() as temp:
         stub = blocked / tool
         stub.write_text('#!/bin/sh\necho "$0" >> "$HOME/attempted"\nexit 85\n')
         stub.chmod(0o755)
+    # A new Mac has zsh as the login shell. Without SHELL here, sh takes the
+    # login shell of the account that runs the test, and the profile name in
+    # the next step follows it.
     child_env = {
         "HOME": str(profile),
         "PATH": f"{blocked}:/usr/bin:/bin:/usr/sbin:/sbin",
+        "SHELL": "/bin/zsh",
     }
 
     def offline_command(*args):
