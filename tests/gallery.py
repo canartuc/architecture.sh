@@ -114,7 +114,7 @@ with tempfile.TemporaryDirectory() as work:
         print("Offline gallery passed 210 display combinations at", size)
 # Every picture that the README shows is a PNG in the repository.
 pictures = re.findall(r"!\[[^\]]+\]\((docs/[^)]+)\)", (root / "README.md").read_text())
-assert len(pictures) == 7 and len(set(pictures)) == 7, pictures
+assert len(pictures) == 9 and len(set(pictures)) == 9, pictures
 for picture in pictures:
     assert (root / picture).read_bytes().startswith(b"\x89PNG"), picture
 print("README shows", len(pictures), "pictures")

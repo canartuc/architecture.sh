@@ -370,6 +370,12 @@ fn edit_unicode_and_scroll_per_agent() -> Result<()> {
     press(&mut a, KeyCode::Home)?;
     press(&mut a, KeyCode::Backspace)?;
     assert_eq!((a.entry.as_str(), a.cursor()), ("文ëa", 0));
+    // Control with E and A are End and Home on a keyboard without those keys.
+    let control = |a: &mut App, c| a.typing(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL));
+    control(&mut a, 'e')?;
+    assert_eq!(a.cursor(), a.entry.len());
+    control(&mut a, 'a')?;
+    assert_eq!((a.entry.as_str(), a.cursor()), ("文ëa", 0));
     press(&mut a, KeyCode::Right)?;
     press(&mut a, KeyCode::Delete)?;
     assert_eq!(a.entry, "文a");
@@ -394,6 +400,24 @@ fn edit_unicode_and_scroll_per_agent() -> Result<()> {
     assert!(scene(&a, 120, 36).contains("You › Message 99"));
     press(&mut a, KeyCode::PageDown)?;
     assert!(scene(&a, 120, 36).contains("You › Message 102"));
+    // Shift with an arrow reads the history. The arrow alone changes the agent.
+    let shift = |a: &mut App, key| a.typing(KeyEvent::new(key, KeyModifiers::SHIFT));
+    let agent = a.sel;
+    shift(&mut a, KeyCode::Up)?;
+    let view = scene(&a, 120, 36);
+    assert!(view.contains("You › Message 99") && view.contains("Shift+↑/↓ history"));
+    shift(&mut a, KeyCode::Down)?;
+    assert!(scene(&a, 120, 36).contains("You › Message 102"));
+    assert_eq!((a.sel, a.history_offset), (agent, 0));
+    // In a field with no agent to change, the arrows scroll the text above.
+    a.input = Input::Approval;
+    a.expected = a.run.digest();
+    press(&mut a, KeyCode::Down)?;
+    assert_eq!(a.scroll, 3);
+    assert!(scene(&a, 120, 36).contains("Esc cancel   ↑/↓ scroll"));
+    press(&mut a, KeyCode::Up)?;
+    assert_eq!(a.scroll, 0);
+    a.input = Input::Prompt;
     a.entry = "z".repeat(4096);
     press(&mut a, KeyCode::Char('x'))?;
     assert_eq!(a.entry.len(), 4096);
@@ -617,6 +641,7 @@ fn states_carry_marks_and_a_running_turn_moves() -> Result<()> {
         tokens: 0,
         session: String::new(),
         base: String::new(),
+        repairs: vec![],
     };
     a.run.plan.planned_with = Some(record("claude-test / unknown"));
     assert!(scene(&a, 120, 36).contains("Reported claude-test / unknown"));

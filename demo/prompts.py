@@ -47,8 +47,8 @@ class Dock:
             d.scroll=self.offset=0
             return
         s=self.session(d)
-        if k in ('KEY_PPAGE','KEY_NPAGE'):
-            self.offset=max(0,self.offset+(3 if k=='KEY_PPAGE' else -3))
+        if k in ('KEY_PPAGE','KEY_NPAGE','KEY_SR','KEY_SF'):
+            self.offset=max(0,self.offset+(3 if k in ('KEY_PPAGE','KEY_SR') else -3))
             return
         self.offset=0
         if k in ('\n','\r','KEY_ENTER'):
@@ -99,5 +99,5 @@ class Dock:
             message=s.draft or 'Press / to prompt this agent'
         put(h-3,1,('› '+message)[:w],attr if self.active else style.dim)
         if self.active:
-            put(h-2,1,'Enter send   ↑/↓ select agent   PgUp/PgDn history   Esc return',style.title)
+            put(h-2,1,'Enter send   ↑/↓ select agent   Shift+↑/↓ history   Esc return',style.title)
             put(h-1,1,'Simulation only   ·   No CLI launched or prompt transmitted.',style.dim)

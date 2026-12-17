@@ -45,6 +45,7 @@ class Project:
             ARCHSH_EXE=str(exe),
             FAKE_LOG=str(self.log),
             ARCHSH_SAMPLE=str(self.sample),
+            ARCHSH_OPTIONS=str(root / "examples/options.json"),
             TERM="xterm-256color",
         )
         for k in list(self.env):

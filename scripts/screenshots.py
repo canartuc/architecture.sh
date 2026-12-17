@@ -41,7 +41,7 @@ themes = dict(
 class Demo:
     """One offline demo in its own tmux server."""
 
-    def __init__(self, theme, home):
+    def __init__(self, theme, home, view="--question"):
         self.name = "shots-" + uuid.uuid4().hex[:8]
         # Keep the server out of the user's tmux configuration and sockets.
         self.sockets = tempfile.TemporaryDirectory()
@@ -57,7 +57,7 @@ class Demo:
             "--theme",
             theme,
             "demo",
-            "--question",
+            view,
         ]
         size = ["-x", str(COLS), "-y", str(ROWS)]
         self.tm("new-session", "-d", *size, "-s", "demo", shlex.join(cmd))
@@ -247,6 +247,14 @@ def tour(home):
         yield "approval", "a · approval", demo.frame("APPROVAL", "Mandatory review")
         demo.press("Escape", "R", "Enter")
         yield "revision", "R · revise", demo.frame("Proposed revision 2")
+    finally:
+        demo.close()
+    demo = Demo("tokyo-night", home, "--options")
+    try:
+        cards = demo.frame("recommends A", "C  Generated report")
+        yield "options", "archsh demo --options", cards
+        demo.press("c")
+        yield "compare", "c · compare", demo.frame("# Compare the options")
     finally:
         demo.close()
 

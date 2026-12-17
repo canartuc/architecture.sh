@@ -2,8 +2,8 @@
 # architecture.sh · per-user Apple Silicon installer
 set -eu
 umask 022
-version=0.2.0
-sha256=6347d6374c3a3cd019a8f469b4055f28fd4a559872a0a4782dda91f31f687dc8
+version=0.3.0
+sha256=b683f67a895cee572953efe0c3e8689fb375acf6483a47c70d18fe82909abe83
 prefix=${ARCHSH_PREFIX:-${HOME:+$HOME/.local}}
 archive=
 mode=install
@@ -34,24 +34,31 @@ if [ -e "$link" ] || [ -L "$link" ]; then
     case "${old##*/}" in ''|*[!0-9.]*|.|..) fail "unmanaged link at $link" ;; esac
     [ "${old%/*}" = "$base" ] && [ ! -L "$old" ] && [ -f "$old/.archsh-install" ] || fail "unmanaged link at $link"
 fi
+# An installer of this project marks each build with the checksum of its archive.
+ours() {
+    [ -d "$1" ] && [ ! -L "$1" ] && [ ! -L "$1/.archsh-install" ] && [ -f "$1/.archsh-install" ] || return 1
+    mark=$(cat "$1/.archsh-install")
+    case "$mark" in *[!0-9a-f]*) return 1 ;; esac
+    [ "${#mark}" -eq 64 ]
+}
 if [ "$mode" = uninstall ]; then
     [ -z "$archive" ] || fail 'choose either --archive or --uninstall'
-    if [ -e "$dest" ] || [ -L "$dest" ]; then
-        [ ! -L "$dest" ] && [ ! -L "$dest/.archsh-install" ] && [ -f "$dest/.archsh-install" ] || fail "unrecognized build at $dest"
-        # Any installed build of this version may be removed. A different
-        # build could otherwise be neither replaced nor uninstalled.
-        marker=$(cat "$dest/.archsh-install")
-        case "$marker" in *[!0-9a-f]*) fail "unrecognized build at $dest" ;; esac
-        [ "${#marker}" -eq 64 ] || fail "unrecognized build at $dest"
-    fi
-    if [ -L "$link" ] && [ "$(readlink "$link")" = "$dest/archsh" ]; then unlink "$link"; fi
-    if [ -d "$dest" ] && [ ! -L "$dest" ] && [ -f "$dest/.archsh-install" ]; then
+    if [ -e "$dest" ] || [ -L "$dest" ]; then ours "$dest" || fail "unrecognized build at $dest"; fi
+    # One command removes every installed version, whatever version this
+    # installer has. A directory without the mark is left alone.
+    found=
+    for build in "$base"/*; do
+        ours "$build" || continue
+        if [ -L "$link" ] && [ "$(readlink "$link")" = "$build/archsh" ]; then unlink "$link"; fi
         for file in $files .archsh-install; do
-            if [ -f "$dest/$file" ]; then unlink "$dest/$file"; fi
+            if [ -f "$build/$file" ]; then unlink "$build/$file"; fi
         done
-        rmdir "$dest" 2>/dev/null || :
-    fi
-    echo "Removed archsh $version if installed. Project history is preserved."
+        rmdir "$build" 2>/dev/null || :
+        echo "==> Removed archsh ${build##*/}"
+        found=yes
+    done
+    [ -n "$found" ] || echo "archsh is not installed in $prefix"
+    echo 'Your project history stays in ~/Library/Application Support/architecture.sh'
     exit 0
 fi
 [ "$(uname -s)" = Darwin ] || fail 'this release is for macOS'
@@ -68,7 +75,8 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
 file="archsh-v$version-aarch64-apple-darwin.tar.gz"
-if [ -z "$archive" ]; then
+# Piped from curl, the installer is not a file and has no archive next to it.
+if [ -z "$archive" ] && [ -f "$0" ]; then
     here=$(dirname "$0")
     for candidate in "$here/$file" "$here/dist/$file"; do
         if [ -f "$candidate" ]; then
@@ -83,6 +91,7 @@ if [ -n "$archive" ]; then
     # below decides whether the archive is trusted.
     cat < "$archive" > "$stage/archive.tgz"
 else
+    echo "==> Downloading archsh $version"
     curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent --show-error --location --retry 2 --connect-timeout 15 --max-time 180 \
         "https://github.com/canartuc/architecture.sh/releases/download/v$version/$file" -o "$stage/archive.tgz"
 fi
@@ -112,5 +121,18 @@ else
 fi
 ln -s "$dest/archsh" "$stage/link"
 mv -fh "$stage/link" "$link"
-printf 'Installed archsh %s at %s\n' "$version" "$link"
-case ":$PATH:" in *":$bindir:"*) echo 'Try archsh demo --question' ;; *) printf 'Add %s to PATH or run "%s" demo --question\n' "$bindir" "$link" ;; esac
+echo "==> Installed archsh $version"
+# Shell profiles are never changed. The next step is text for the human to
+# run, so a folder name that needs other quoting is shown as it is.
+profile=.zprofile
+case "${SHELL:-}" in */bash) profile=.bash_profile ;; esac
+step=lines
+case "$bindir" in *[\'\"\`\$\\]*) step=folder ;; esac
+case ":$PATH:" in *":$bindir:"*) step=none ;; esac
+if [ "$step" = folder ]; then printf '==> Next step\nAdd this folder to your PATH:\n    %s\n' "$bindir"; fi
+if [ "$step" = lines ]; then
+    printf '==> Next step\nPut archsh on your PATH. Run these two lines:\n'
+    printf "    echo 'export PATH=\"%s:\$PATH\"' >> ~/%s\n" "$bindir" "$profile"
+    printf "    export PATH=\"%s:\$PATH\"\n" "$bindir"
+fi
+printf '==> Try the offline sample\n    archsh demo --question\n'

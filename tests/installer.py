@@ -28,15 +28,19 @@ with tempfile.TemporaryDirectory() as temp:
     standalone = P(temp) / "standalone installer.sh"
     standalone.write_bytes((dist / "install.sh").read_bytes())
 
-    def install(*extra, ok=True, env=None, script=standalone):
-        result = subprocess.run(
-            ["/bin/sh", "-x", script, "--prefix", prefix, *extra],
-            check=False,
-            capture_output=True,
-            text=True,
-            cwd=temp,
-            env=dict(env or os.environ, PS4="+archsh-line-$LINENO: "),
-        )
+    def install(*extra, ok=True, env=None, script=standalone, piped=False):
+        # The README line pipes the installer into sh, so it is no file there.
+        source = ["-s", "--"] if piped else [script]
+        with open(script if piped else os.devnull) as stdin:
+            result = subprocess.run(
+                ["/bin/sh", "-x", *source, "--prefix", prefix, *extra],
+                check=False,
+                capture_output=True,
+                text=True,
+                cwd=temp,
+                stdin=stdin,
+                env=dict(env or os.environ, PS4="+archsh-line-$LINENO: "),
+            )
         hits.update(int(number) for number in trace.findall(result.stderr))
         assert (result.returncode == 0) == ok, (result.stdout, result.stderr)
         return result.stdout + "\n".join(
@@ -102,23 +106,49 @@ with tempfile.TemporaryDirectory() as temp:
             args, env=child_env, text=True, cwd=folder, timeout=30
         )
 
-    offline_command("sh", "install.sh")
+    # The installer says what to run next and changes no shell profile.
+    said = offline_command("sh", "install.sh")
+    folder_on_path = f'{profile}/.local/bin:$PATH"'
+    assert said == (
+        f"==> Installed archsh {version}\n"
+        "==> Next step\n"
+        "Put archsh on your PATH. Run these two lines:\n"
+        f"    echo 'export PATH=\"{folder_on_path}' >> ~/.zprofile\n"
+        f'    export PATH="{folder_on_path}\n'
+        "==> Try the offline sample\n"
+        "    archsh demo --question\n"
+    ), said
     fresh_app = profile / ".local/bin/archsh"
     assert fresh_app.read_bytes() == original
     assert "JetBrains Mono Nerd Font" in offline_command(fresh_app, "font")
     assert not (profile / "Library/Fonts").exists()
     offline_command(fresh_app, "font", "install")
-    offline_command("sh", "install.sh", "--uninstall")
+    assert offline_command("sh", "install.sh", "--uninstall") == (
+        f"==> Removed archsh {version}\n"
+        "Your project history stays in ~/Library/Application Support/architecture.sh\n"
+    )
     assert not fresh_app.exists() and not fresh_app.is_symlink()
     assert not (profile / "attempted").exists()
-    assert not (profile / ".zshrc").exists()
+    for name in (".zshrc", ".zprofile", ".bash_profile", ".profile"):
+        assert not (profile / name).exists()
     for face in ("Regular", "Bold"):
         name = f"JetBrainsMonoNerdFont-{face}.ttf"
         assert (profile / "Library/Fonts" / name).read_bytes() == (
             root / "assets/fonts" / name
         ).read_bytes()
     on_path = dict(os.environ, PATH=str(app.parent) + ":" + os.environ["PATH"])
-    assert "Try archsh demo --question" in install("--archive", binary, env=on_path)
+    said = install("--archive", binary, env=on_path)
+    assert "    archsh demo --question\n" in said and "Next step" not in said
+    # A bash user gets the profile that bash reads.
+    bash = dict(os.environ, PATH="/usr/bin:/bin", SHELL="/bin/bash")
+    assert ">> ~/.bash_profile\n" in install("--archive", binary, env=bash)
+    # A folder name that needs other quoting is shown, with no line to paste.
+    odd = P(temp) / "it's"
+    said = install("--prefix", odd, "--archive", binary)
+    assert f"Add this folder to your PATH:\n    {odd}/bin\n" in said
+    assert "export PATH" not in said
+    install("--prefix", odd, "--uninstall")
+    assert not (odd / "bin/archsh").is_symlink()
     directory = P(os.readlink(app)).parent
     guide = (directory / "README.md").read_text()
     assert "](docs/" not in guide and "](demo/)" not in guide
@@ -227,7 +257,35 @@ exit 2
     install(env=env)
     assert app.read_bytes() == original and (older / "archsh").read_text() == "legacy"
     assert not list(directory.parent.glob(".install.*"))
-    install("--uninstall")
+    # One uninstall removes each version that an installer put here, also a
+    # version that this installer does not carry. The folder with no checksum
+    # mark stays.
+    second = directory.parent / "0.0.8"
+    second.mkdir()
+    (second / "archsh").write_text("earlier build")
+    (second / ".archsh-install").write_text("1" * 64 + "\n")
+    said = install("--uninstall")
+    assert f"==> Removed archsh 0.0.8\n==> Removed archsh {version}\n" in said
+    assert not second.exists() and not directory.exists() and not app.is_symlink()
+    assert (older / "archsh").read_text() == "legacy"
+    assert f"archsh is not installed in {prefix}\n" in install("--uninstall")
+    second.mkdir()
+    (second / "archsh").write_text("earlier build")
+    (second / ".archsh-install").write_text("1" * 64 + "\n")
+    app.symlink_to(second / "archsh")
+    assert "==> Removed archsh 0.0.8\n" in install("--uninstall")
+    assert not second.exists() and not app.is_symlink()
+    # Pasted from the README, the installer comes from a pipe. It downloads
+    # its archive and ignores a file of that name in the current folder.
+    sibling.write_bytes(b"corrupt")
+    said = install(env=env, piped=True)
+    sibling.unlink()
+    assert said.startswith(
+        f"==> Downloading archsh {version}\n==> Installed archsh {version}\n"
+    ), said
+    assert app.read_bytes() == original
+    assert f"==> Removed archsh {version}\n" in install("--uninstall", piped=True)
+    assert not app.is_symlink()
     assert (older / "archsh").read_text() == "legacy"
     uname = tools / "uname"
     uname.write_text(

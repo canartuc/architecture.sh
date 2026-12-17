@@ -266,7 +266,11 @@ pub(super) fn view(app: &App) -> String {
     }
     match app.view {
         View::Plan => format!(
-            "{}\n\nOriginal plan\n{}",
+            "{}{}\n\nOriginal plan\n{}",
+            r.plan
+                .chosen()
+                .map(|text| format!("# Chosen architecture\n{text}\n\n"))
+                .unwrap_or_default(),
             r.plan.render().unwrap_or_default(),
             r.plan.original
         ),
@@ -411,7 +415,7 @@ pub(super) fn view(app: &App) -> String {
         _ => String::new(),
     }
 }
-const HELP_TEXT: &str = "Architecture.sh  /  keys\n\n1–9 select a part   0 architect   ↑/↓ assignment   J/K scroll\ng map   o prerequisites   p plan   v Markdown brief   d diff   l events\n/ prompt selected agent   ! human questions   Enter type reply   Enter send\nM messages    Ctrl+P or : commands   Search for theme or font\nF filter messages   u unresolved   h hold/release selected delivery\ns skills   Space enable   + add   d remove custom   Esc return\nc CLI   m model   e effort   0 whole flow\nR Revise with AI   E edit plan JSON in $EDITOR   (live project)\nT edit template   D restore template   P use project .architecture/plan.md\na review approval   PgUp/PgDn scroll   n decline   R revise\nz pause dispatch   x cancel   w continue   t foreground resume after a turn\n←/→ history   q detach   Esc map   demo: Space step, r reset\n\nLive prompts are queued for the next turn. No implicit wake-ups.\nProvider results are reviewed locally. There is no automatic merge.";
+const HELP_TEXT: &str = "Architecture.sh  /  keys\n\n1–9 select a part   0 architect   ↑/↓ assignment   J/K scroll\ng map   o prerequisites   p plan   v Markdown brief   d diff   l events\n/ prompt selected agent   ! human questions   Enter type reply   Enter send\nM messages    Ctrl+P or : commands   Search for theme or font\nF filter messages   u unresolved   h hold/release selected delivery\ns skills   Space enable   + add   d remove custom   Esc return\nc CLI   m model   e effort   0 whole flow\nR Revise with AI   E edit plan JSON in $EDITOR   (live project)\nT edit template   D restore template   P use project .architecture/plan.md\na review approval   ↑/↓ scroll   n decline   R revise\nz pause dispatch   x cancel   w continue   t foreground resume after a turn\n←/→ history   q detach   Esc map   demo: Space step, r reset\n\nLive prompts are queued for the next turn. No implicit wake-ups.\nProvider results are reviewed locally. There is no automatic merge.";
 pub(super) fn dashboard(f: &mut Frame, app: &App) {
     let area = f.area();
     let (w, h) = (area.width, area.height);
@@ -541,7 +545,7 @@ pub(super) fn dashboard(f: &mut Frame, app: &App) {
     panel(f, Rect::new(x, y, width, end - y), &text, app.scroll);
     let title = match app.input {
         Input::Approval => format!(
-            "APPROVAL   ·   Type {} and Enter   ·   PgUp/PgDn review",
+            "APPROVAL   ·   Type {} and Enter   ·   ↑/↓ review",
             &app.expected[..8]
         ),
         Input::Answer(mid) => format!(
@@ -687,16 +691,12 @@ pub(super) fn dashboard(f: &mut Frame, app: &App) {
     };
     put(f, 1, h - 3, w - 2, note, highlight());
     let keys = match app.input {
-        Input::Answer(_) => {
-            "Enter send answer   Esc keep draft   Ctrl-U clear   PgUp/Dn read question"
-        }
+        Input::Answer(_) => "Enter send answer   Esc keep draft   Ctrl-U clear   ↑/↓ read question",
         Input::Revision | Input::PlanAnswer => {
             "Enter preview   Esc keep draft   ←/→ edit   Ctrl-U clear"
         }
-        Input::Approval => "Enter approve & run   Esc cancel   PgUp/PgDn scroll",
-        Input::Prompt => {
-            "Enter send   ↑/↓ agent   ←/→ edit   PgUp/Dn history   Esc back   Ctrl-U clear"
-        }
+        Input::Approval => "Enter approve & run   Esc cancel   ↑/↓ scroll",
+        Input::Prompt => "Enter send   ↑/↓ agent   Shift+↑/↓ history   Esc back   Ctrl-U clear",
         Input::Browse if app.archived => {
             "Read-only history   ←/→ revision   p plan   d diff   M messages   q quit"
         }
@@ -733,7 +733,7 @@ pub(super) fn dashboard(f: &mut Frame, app: &App) {
             app.input,
             Input::Answer(_) | Input::Revision | Input::PlanAnswer
         ) {
-            "←/→ move cursor   Home/End jump   Ctrl+P commands"
+            "←/→ move cursor   Ctrl+A start   Ctrl+E end   Ctrl+P commands"
         } else if !app.demo() && r.phase != Phase::Running {
             "Ctrl+P commands   / revise   ! questions   M messages   ? keys   q detach"
         } else {

@@ -1,0 +1,36 @@
+
+  architecture.sh   /   Markdown review brief
+
+  1 2 3 Option   c Compare   g Map                                                            Claude Code recommends A
+
+  # Compare the options
+
+  Request: Markdown review brief
+
+  |        | **A · Template and checks**      | B · One brief file               | C · Generated report             |
+  |--------|----------------------------------|----------------------------------|----------------------------------|
+  | Builds | Agents fill a Markdown template  | One agent writes the full brief  | A script collects the changes    |
+  |        | from a pinned Git snapshot. A    | into one Markdown file. A second | and the test results into JSON.  |
+  |        | separate check verifies each     | agent reads the file and reports | A generator turns the JSON into  |
+  |        | evidence link before sign-off.   | defects.                         | the Markdown brief.              |
+  | Stack  | Markdown, Git                    | Markdown                         | Markdown, JSON (new), Python     |
+  |        |                                  |                                  | (new)                            |
+  | Gain   | Each brief has the same          | One file is easy to read and to  | The brief shows measured data,   |
+  |        | sections, and a second agent     | change.                          | and no person copies the data.   |
+  |        | checks the links.                |                                  |                                  |
+  | Cost   | A change to the template needs a | The brief has no fixed sections, | The team must write and maintain |
+  |        | new revision of the plan.        | so two briefs can differ.        | a script and a generator.        |
+  | Risk   | A changed base makes the         | The writer can omit a claim, and | A change in the test output      |
+  |        | evidence links wrong.            | the reviewer does not see the    | format stops the generator.      |
+  |        |                                  | gap.                             |                                  |
+  | Effort | small                            | small                            | large                            |
+  | Parts  | 4 new · 1 existing               | 2 new · 1 existing               | 3 new · 1 existing               |
+
+  Recommended: A. It gives fixed sections and a separate check with no new tool.
+
+
+
+   Claude Code  ·  option A selected  ·  not approved ────────────────────────────────────────────────────────────────
+  › /  change option A with a prompt   ·   Enter  plan option A
+  1–3 or ←/→ option   ↑/↓ scroll   c compare   g map   q leave
+

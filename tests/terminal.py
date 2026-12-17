@@ -177,7 +177,7 @@ def approve():
     code = re.search("Type ([0-9a-f]{8})", screen)[1]
     paste(code)
     wait("Paste rejected")
-    press("PageDown", "PageUp", code, "Enter")
+    press("Down", "Up", code, "Enter")
 
 
 def cancel_previews():
@@ -364,6 +364,155 @@ def check_palette(snapshots):
     close()
     p.run("theme", "reset")
     p.run("font", "reset")
+
+
+def check_options(snapshots):
+    """Three architectures before a plan: the offline sample, then a request."""
+    launch("demo", "--options", cwd=p.base)
+    screen = wait("Claude Code recommends A")
+    assert "║ A  Template and checks" in screen and "│ C  Generated report" in screen
+    (snapshots / "options-120.txt").write_text(screen)
+    press("c")
+    (snapshots / "compare-120.txt").write_text(wait("# Compare the options"))
+    press("g")
+    wait("1 Git snapshot")
+    press("Escape")
+    wait("║ A  Template and checks")
+    press("/", "Use one file", "Enter")
+    wait("Send this change for option A to Claude Code?")
+    press("Y")
+    screen = wait("The offline sample does not call an architect")
+    assert "› Use one file▏" in screen
+    # A key right after Esc would arrive as one Alt chord.
+    press("Escape")
+    time.sleep(0.4)
+    press("3", "Enter")
+    wait("Plan option C with Claude Code?")
+    press("Y")
+    wait("the plan below is fixed for every option")
+    close()
+    launch("demo", "--options", cwd=p.base)
+    wait("recommends A")
+    press("q")
+    exited()
+    # A live request. The letters set the architect on the preview.
+    p.env["FIXTURE"] = ""
+    launch("new", "Compare designs")
+    wait("New feature")
+    press("m")
+    wait("Compare designsm▏")
+    press("BSpace", "Enter")
+    wait("o three options first: on")
+    press("m", "e")
+    wait("Architect   Claude Code / claude-test / high")
+    calls = len(p.log.read_text().splitlines())
+    press("Y")
+    screen = wait("Claude Code recommends A", 25)
+    assert "claude-test / high  ·  option A selected  ·  not approved" in screen
+    assert "3 tokens" in screen
+    # A narrow window shows the selected option alone, and a wide one all three.
+    tm("resize-window", "-x", "80", "-y", "30")
+    screen = gone("C  Generated report")
+    assert "║ A  Template and checks" in screen and "1–3 or ←/→ option" in screen
+    tm("resize-window", "-x", "120", "-y", "36")
+    wait("C  Generated report")
+    key, revision, _ = json.loads(p.run("list"))[0]
+    assert revision == 0
+    # A prompt goes to the architect after Y and changes option B only.
+    press("2", "/")
+    paste("Keep one\nfile")
+    wait("› Keep one file▏")
+    press("Enter")
+    wait("Send this change for option B to Claude Code?")
+    press("Y")
+    screen = wait("Option B changed · not approved", 25)
+    assert "~ changed by your prompt" in screen and "The human asked for this:" in screen
+    assert "│ A  Template and checks" in screen and "Rewritten" not in screen
+    press("q")
+    exited()
+    saved = json.loads(p.run("options", key))
+    assert saved["selected"] == "B" and saved["prompts"] == [["B", "Keep one file"]]
+    modes = [json.loads(line)[1] for line in p.log.read_text().splitlines()[calls:]]
+    assert modes == ["options", "options"], modes
+    # A text over its limit is cut, and the card says so.
+    p.env["FIXTURE"] = "wordy"
+    launch("resume", key)
+    wait("option B selected")
+    press("/", "Shorter", "Enter", "Y")
+    screen = wait("Option B changed · not approved · B summary cut to 2 sentences", 25)
+    assert "~ shortened to the limit" in screen
+    assert "One. Two." in screen and "Three." not in screen
+    press("q")
+    exited()
+    # The note comes back with the stored options.
+    launch("resume", key)
+    wait("B summary cut to 2 sentences")
+    press("q")
+    exited()
+    # A refused reply keeps the text. A refused plan keeps the options.
+    p.env["FIXTURE"] = "two"
+    launch("resume", key)
+    wait("option B selected")
+    press("/", "Again", "Enter", "Y")
+    screen = wait("exactly three options with the IDs A, B and C", 25)
+    assert "› Again▏" in screen
+    press("Escape")
+    time.sleep(0.4)
+    press("q")
+    exited()
+    p.env["FIXTURE"] = "cycle"
+    launch("resume", key)
+    wait("option B selected")
+    press("Enter", "Y")
+    wait("Execution cycle", 25)
+    assert "option B selected" in capture()
+    press("C-c")
+    exited()
+    # Esc stops a turn in progress.
+    p.env["FIXTURE"] = "slowplan"
+    launch("resume", key)
+    wait("option B selected")
+    press("1", "Enter", "Y")
+    wait("Planning the chosen option…   Esc cancels")
+    press("Escape")
+    wait("cancelled")
+    press("/", "x", "Enter", "Y")
+    wait("Asking the architect…   Esc cancels")
+    press("Escape")
+    screen = wait("cancelled")
+    assert "› x▏" in screen
+    press("Escape")
+    time.sleep(0.4)
+    press("q")
+    exited()
+    assert "Unknown feature" in p.run("review", "nosuch", ok=False)
+    # The project list names the request until a plan replaces its options.
+    p.env["FIXTURE"] = ""
+    launch()
+    screen = wait("Project history")
+    assert f"{key}  options   Compare designs" in screen
+    assert json.loads(p.run("list"))[0][0] == key
+    press("Enter")
+    wait("option A selected")
+    press("Escape")
+    wait("Project history")
+    press("Enter")
+    wait("option A selected")
+    press("Enter", "Y")
+    wait("Architecture", 25)
+    press("p")
+    wait("# Chosen architecture")
+    press("a")
+    wait("Architecture A · Template and checks · effort small")
+    press("Escape")
+    time.sleep(0.4)
+    close()
+    assert p.state(key)["plan"]["option"]["id"] == "A"
+    launch("resume", key)
+    wait("Architecture")
+    close()
+    launch("resume", "nosuch")
+    exited()
 
 
 def check_large_flow():
@@ -642,10 +791,14 @@ try:
     wait("codex-test")
     paste("Build a report")
     press("Enter")
-    wait("Review the exact data")
+    # A new request asks for three architectures unless the human skips them.
+    wait("Review the exact data for the request for three architectures")
     press("Down", "Up", "Escape")
     time.sleep(0.4)
-    press("Enter", "Y")
+    press("Enter", "o")
+    screen = wait("o three options first: off")
+    assert "Review the exact data for the planning request" in screen
+    press("Y")
     wait("Architecture", 25)
     # Leaving the editor without a change keeps the revision under review.
     press("T")
@@ -1001,6 +1154,7 @@ try:
     close()
     check_guards()
     check_large_flow()
+    check_options(snapshots)
     print("Terminal tests passed")
 finally:
     if "socket" in globals():

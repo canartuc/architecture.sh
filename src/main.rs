@@ -2,6 +2,7 @@ mod demo;
 mod engine;
 mod git;
 mod model;
+mod options;
 mod process;
 mod provider;
 mod state;
@@ -16,6 +17,7 @@ use crossterm::{
     execute, terminal,
 };
 use model::*;
+use options::Draft;
 use state::*;
 use std::{
     fs,
@@ -26,6 +28,7 @@ use store::*;
 const HELP: &str = r#"archsh · architecture.sh
   archsh                           Project home
   archsh demo [--question]         Offline walkthrough
+  archsh demo --options            Offline sample of three architectures
   archsh --theme NAME [command]    Theme this dashboard
   archsh --font NAME [command]     Font for this dashboard
   archsh theme [list|NAME|reset]   Show, list or save a theme
@@ -39,6 +42,11 @@ const HELP: &str = r#"archsh · architecture.sh
   archsh new [feature]             Interactive architect and context selection
   archsh preview FEATURE           Preview the snapshot sent for planning
   archsh plan CLI FEATURE          Request a live plan with provider defaults
+  archsh options CLI FEATURE       Request three architectures to choose from
+  archsh options ID                The three architectures as JSON
+  archsh compare ID                The three architectures as a Markdown table
+  archsh prompt ID A|B|C TEXT      Ask the architect to change one option
+  archsh choose ID A|B|C           Request the plan for one option
   archsh import CLI FILE FEATURE   Import proposal JSON for review
   archsh example | schema          Print the sample proposal or schema
   archsh list                      Project history
@@ -95,17 +103,54 @@ pub fn planning(
 ) -> Result<Plan> {
     let turn = provider::turn::<Proposal>(&architect, input.clone(), None, None)?;
     architect.check_report(&turn.actual)?;
-    let mut p = engine::new_plan(root, feature, architect, turn.value)?;
+    let mut proposal = turn.value;
+    let chosen: Option<options::Alternative> = match input.get("architecture") {
+        Some(chosen) => Some(serde_json::from_value(chosen.clone())?),
+        None => None,
+    };
+    if let Some(chosen) = &chosen {
+        proposal.trim(chosen);
+    }
+    // A paid reply is not refused for a defect that has one repair. The
+    // review names each change.
+    let mut repairs = vec![];
+    if input.get("previous_proposal").is_none() {
+        repairs = proposal.untangle();
+    }
+    repairs.extend(proposal.order());
+    let mut p = engine::new_plan(root, feature, architect, proposal)?;
     ensure!(input["commit"] == p.base, "HEAD changed while planning");
+    p.option = chosen;
     p.planned_with = Some(PlanningRecord {
         requested: p.architect.clone(),
         reported: turn.actual,
         tokens: turn.tokens,
         session: turn.session,
         base: p.base.clone(),
+        repairs,
     });
     engine::refresh(&mut p)?;
     Ok(p)
+}
+/// Ask the architect for three architectures.
+pub fn sketch(feature: &str, architect: Settings, input: serde_json::Value) -> Result<Draft> {
+    let turn = provider::turn::<options::Alternatives>(&architect, input, None, None)?;
+    architect.check_report(&turn.actual)?;
+    Draft::new(feature, architect, turn.value, turn.actual, turn.tokens)
+}
+/// Ask the architect to change the selected option.
+pub fn amend(mut draft: Draft, text: String, input: serde_json::Value) -> Result<Draft> {
+    let turn = provider::turn::<options::Alternatives>(&draft.architect, input, None, None)?;
+    draft.architect.check_report(&turn.actual)?;
+    draft.apply(&text, turn.value, turn.actual, turn.tokens)?;
+    Ok(draft)
+}
+/// Plan the selected option. The caller saves the plan under the ID of the
+/// options.
+pub fn settle(root: &Path, draft: &Draft) -> Result<Plan> {
+    let base = provider::planning_input(&draft.feature, root, &git::head(root)?)?;
+    let input = provider::choice_input(base, draft.current());
+    planning(root, &draft.feature, draft.architect.clone(), input)
 }
 fn entry(args: Vec<String>) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
@@ -124,6 +169,7 @@ fn entry(args: Vec<String>) -> Result<()> {
         ["doctor"] => say(format_args!("{}", provider::doctor()))?,
         ["models", who] => pretty(&provider::discover(cli(who)?)?)?,
         ["demo"] | ["demo", "--question"] => ui::demo(args.len() > 1, appearance)?,
+        ["demo", "--options"] => ui::demo_options(appearance)?,
         [] | ["new"] | ["new", _] | ["resume", _] => ui::project(args, appearance)?,
         _ => {
             for signal in [libc::SIGINT, libc::SIGTERM] {
@@ -145,6 +191,37 @@ fn entry(args: Vec<String>) -> Result<()> {
                     let p = planning(&root, feature, Settings::new(cli(who)?), input)?;
                     say(format_args!("{}", engine::create(&mut db, p)?.id))?;
                 }
+                ["options", who, feature] => {
+                    let input = provider::options_input(feature, &root, &git::head(&root)?)?;
+                    let draft = sketch(feature, Settings::new(cli(who)?), input)?;
+                    db.save_draft(&draft)?;
+                    say(format_args!("{}", draft.id))?;
+                }
+                ["options", id] => pretty(&db.draft(id)?)?,
+                ["compare", id] => {
+                    let draft = db.draft(id)?;
+                    emit(draft.choices.markdown(&draft.feature, None))?;
+                }
+                ["prompt" | "choose", id, ..] if db.load(id, None).is_ok() => {
+                    bail!("This request has a plan. Open it with archsh resume {id}")
+                }
+                ["prompt", id, option, text] => {
+                    let mut draft = db.draft(id)?;
+                    draft.select(option)?;
+                    let base = provider::options_input(&draft.feature, &root, &git::head(&root)?)?;
+                    let input = provider::change_input(base, &draft, text)?;
+                    let draft = amend(draft, text.to_string(), input)?;
+                    db.save_draft(&draft)?;
+                    say(draft.report())?;
+                }
+                ["choose", id, option] => {
+                    let mut draft = db.draft(id)?;
+                    draft.select(option)?;
+                    let plan = settle(&root, &draft)?;
+                    db.save_draft(&draft)?;
+                    let run = engine::adopt(&mut db, draft.id, plan)?;
+                    say(format_args!("{}", run.id))?;
+                }
                 ["import", who, path, feature] => {
                     let mut p = engine::new_plan(
                         &root,
@@ -162,7 +239,13 @@ fn entry(args: Vec<String>) -> Result<()> {
                 }
                 ["inspect", id, rev] => pretty(&db.load(id, Some(rev.parse()?))?)?,
                 [cmd, id, rest @ ..] => {
-                    let r = db.load(id, None)?;
+                    // A request with three options has no run until one is chosen.
+                    let r = db.load(id, None).map_err(|e| match db.draft(id) {
+                        Ok(_) => anyhow::anyhow!(
+                            "No plan yet. See archsh compare {id}, then archsh choose {id} A|B|C"
+                        ),
+                        Err(_) => e,
+                    })?;
                     let rev = r.revision;
                     match (*cmd, rest) {
                         ("inspect", []) => pretty(&r)?,

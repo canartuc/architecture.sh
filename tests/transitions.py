@@ -46,14 +46,18 @@ try:
     assert turn.returncode != 0 and time.monotonic() - asked < 5
     assert err.strip().endswith("Interrupted") and "imed out" not in err, err
     assert json.loads(p.run("list")) == []
-    for case in ["badwait", "sensitive", "pause-during", "sleep", "newhead"]:
+    for case in ["badwait", "sensitive", "mute", "pause-during", "sleep", "newhead"]:
         p.env["FIXTURE"] = case
         p.log.write_text("")
         key = p.run("plan", "claude", "Control").strip()
-        if case in ["badwait", "sensitive"]:
+        if case in ["badwait", "sensitive", "mute"]:
             p.approve(key)
             state = p.state(key)
             assert state["phase"] == "Blocked"
+            # The gate names the one failure that the counts do not show.
+            if case == "mute":
+                gate = "Evidence gate failed · reported passed with 1 of 1 check results"
+                assert gate + " and no evidence\n" in state["events"][-1], state["events"][-1]
             # The dropped reply is named by kind and never repeated.
             if case == "sensitive":
                 assert "it holds a value that looks like a secret" in state["events"][-1]

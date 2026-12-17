@@ -1,3 +1,4 @@
+use crate::options::{Alternative, Origin};
 use anyhow::{Context, Result, bail, ensure};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,15 @@ pub const HUMAN: &str = "human";
 pub const LEAD: &str = "architect";
 pub fn hash(bytes: impl AsRef<[u8]>) -> String {
     format!("{:x}", Sha256::digest(bytes.as_ref()))
+}
+/// An identity for a new request. It names the options and then the plan.
+pub fn fresh_id(feature: &str) -> String {
+    hash(format!(
+        "{feature}-{}-{:?}",
+        std::process::id(),
+        std::time::SystemTime::now()
+    ))[..12]
+        .to_string()
 }
 pub fn clean(s: &str) -> String {
     static SECRET: LazyLock<regex::Regex> = LazyLock::new(|| {
@@ -62,7 +72,7 @@ pub fn flaw(s: &str) -> &'static str {
 }
 /// Check every string of a value as written. JSON escapes would hide control
 /// characters from `public`.
-fn public_strings(v: &serde_json::Value) -> bool {
+pub fn public_strings(v: &serde_json::Value) -> bool {
     match v {
         serde_json::Value::String(s) => public(s),
         serde_json::Value::Array(list) => list.iter().all(public_strings),
@@ -258,6 +268,9 @@ pub struct PlanningRecord {
     pub tokens: u64,
     pub session: String,
     pub base: String,
+    /// What the app changed in the reply of the architect, for the review.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repairs: Vec<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -300,6 +313,9 @@ pub struct Plan {
     pub planned_with: Option<PlanningRecord>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change_request: Option<ChangeRequest>,
+    /// The architecture that the human chose from three options.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub option: Option<Alternative>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct Capabilities {
@@ -307,6 +323,87 @@ pub struct Capabilities {
     pub models: BTreeMap<String, Vec<String>>,
     pub structured: bool,
     pub native_plan: bool,
+}
+impl Proposal {
+    /// Give a job that has the ID of a part an ID of its own. An architect
+    /// that plans a chosen option keeps its part IDs, and a small model then
+    /// names the job of a part after it. The two lists never mix in a reply,
+    /// so the repair needs no guess. Only a first plan gets it, because a
+    /// later revision refers to the job IDs. Returns a note for each change.
+    pub fn untangle(&mut self) -> Vec<String> {
+        let parts: BTreeSet<_> = self.parts.iter().map(|p| p.id.to_lowercase()).collect();
+        let mut renamed = BTreeMap::new();
+        for job in &mut self.jobs {
+            if parts.contains(&job.id.to_lowercase()) {
+                let new = format!("{}-job", job.id);
+                renamed.insert(std::mem::replace(&mut job.id, new.clone()), new);
+            }
+        }
+        for need in self.jobs.iter_mut().flat_map(|j| &mut j.needs) {
+            if let Some(new) = renamed.get(need) {
+                need.clone_from(new);
+            }
+        }
+        let note = |(old, new)| format!("job {old} is now {new}, because a part has the ID {old}");
+        renamed.iter().map(note).collect()
+    }
+    /// True when a job waits for another, directly or through other jobs.
+    fn waits(&self, job: &str, upstream: &str) -> bool {
+        let mut todo = vec![job];
+        let mut seen = BTreeSet::new();
+        while let Some(key) = todo.pop() {
+            if key == upstream {
+                return true;
+            }
+            if seen.insert(key) {
+                let jobs = self.jobs.iter().filter(|j| j.id == key);
+                todo.extend(jobs.flat_map(|j| &j.needs).map(String::as_str));
+            }
+        }
+        false
+    }
+    /// A job that reads a file of a writer and has no order with that writer.
+    fn unordered(&self) -> Option<(String, String, String)> {
+        for writer in self.jobs.iter().filter(|j| j.writes) {
+            for reader in self.jobs.iter().filter(|j| j.id != writer.id) {
+                let (r, w) = (&reader.id, &writer.id);
+                let free = !self.waits(r, w) && !self.waits(w, r);
+                let mut read = reader.paths.iter().chain(&reader.references);
+                if let Some(path) = read.find(|p| free && writer.paths.contains(p)) {
+                    return Some((r.clone(), w.clone(), path.clone()));
+                }
+            }
+        }
+        None
+    }
+    /// Make a job wait for the writer of each file that it reads, when the
+    /// two have no order. The validator requires an order and names this one
+    /// as the repair. A job that the writer waits for stays as it is: it
+    /// reads the file before the change. Returns a note for each change.
+    pub fn order(&mut self) -> Vec<String> {
+        let mut notes = vec![];
+        while let Some((reader, writer, path)) = self.unordered() {
+            notes.push(format!(
+                "{reader} waits for {writer}, because it reads {path}"
+            ));
+            let job = self.jobs.iter_mut().find(|j| j.id == reader);
+            job.unwrap().needs.push(writer);
+        }
+        notes
+    }
+    /// Leave out each part of the chosen option that the architect listed
+    /// with no work, and each relationship of a part of the option that the
+    /// plan does not hold. A plan holds only parts with an assignment, and a
+    /// paid reply is not refused for a part that has none. `Plan::chosen`
+    /// names the parts that the plan leaves out.
+    pub fn trim(&mut self, chosen: &Alternative) {
+        let named = |key: &String| chosen.parts.iter().any(|c| c.id == *key);
+        let works = |key: &String| self.jobs.iter().any(|j| j.part == *key);
+        self.parts.retain(|p| !named(&p.id) || works(&p.id));
+        let held = |key: &String| self.parts.iter().any(|p| p.id == *key);
+        let stays = |key: &String| held(key) || !named(key);
+        self.edges.retain(|e| stays(&e.from) && stays(&e.to));
+    }
 }
 impl Plan {
     /// The fewest turns that can finish the plan, or nothing for a cycle.
@@ -334,6 +431,9 @@ impl Plan {
     }
     pub fn inherit_preferences(&mut self, prior: &Plan) {
         self.template.clone_from(&prior.template);
+        // The human chose the architecture. A revision by the architect
+        // changes the work for it and keeps the choice.
+        self.option.clone_from(&prior.option);
         self.max_messages = prior.max_messages;
         // A default follows the size of the plan. An explicit budget stays
         // while it still covers the plan, so a larger revision can be saved.
@@ -379,9 +479,41 @@ impl Plan {
             original,
             planned_with: None,
             change_request: None,
+            option: None,
         };
         p.sync();
         p
+    }
+    /// The chosen architecture and how this plan differs from it. An option
+    /// is a sketch and a plan holds work, so the two can differ: two parts of
+    /// one file get one writer, and a reviewer can be a part of its own. The
+    /// human sees each difference before approval.
+    pub fn chosen(&self) -> Option<String> {
+        let option = self.option.as_ref()?;
+        let parts = &self.proposal.parts;
+        let idle: Vec<_> = option
+            .parts
+            .iter()
+            .filter(|c| c.state != Origin::Existing && !parts.iter().any(|p| p.id == c.id))
+            .map(|c| c.name.as_str())
+            .collect();
+        let added: Vec<_> = parts
+            .iter()
+            .filter(|p| !option.parts.iter().any(|c| c.id == p.id))
+            .map(|p| p.name.as_str())
+            .collect();
+        let mut text = option.text();
+        if !idle.is_empty() {
+            text += &format!("\nParts with no work in this plan · {}", idle.join(", "));
+        }
+        if !added.is_empty() {
+            let id = &option.id;
+            text += &format!(
+                "\nParts that option {id} does not have · {}",
+                added.join(", ")
+            );
+        }
+        Some(text)
     }
     pub fn sync(&mut self) {
         self.skills
@@ -413,7 +545,7 @@ impl Plan {
             .parts
             .iter()
             .find(|p| p.id == key)
-            .context("Unknown part")
+            .with_context(|| format!("Unknown part {key}"))
     }
     pub fn person(&self, key: &str) -> bool {
         matches!(key, LEAD | HUMAN) || self.job(key).is_ok()
@@ -450,6 +582,13 @@ impl Plan {
                 request.part.as_deref().is_none_or(id)
                     && request.assignment.as_deref().is_none_or(id),
                 "Invalid revision target"
+            );
+        }
+        if let Some(chosen) = &self.option {
+            chosen.validate()?;
+            ensure!(
+                public_strings(&serde_json::to_value(chosen)?),
+                "Sensitive text in the chosen architecture"
             );
         }
         ensure!(
@@ -520,6 +659,11 @@ impl Plan {
         for j in &p.jobs {
             self.part(&j.part)?;
             ensure!(
+                !ids.contains(&j.id.to_ascii_lowercase()),
+                "The ID {} names two things. Each part and each job needs an ID of its own, and architect and human are taken",
+                j.id
+            );
+            ensure!(
                 id(&j.id)
                     && ids.insert(j.id.to_ascii_lowercase())
                     && !j.role.trim().is_empty()
@@ -550,17 +694,20 @@ impl Plan {
                 self.job(parent)?;
             }
         }
-        let mut seen: BTreeSet<String> = BTreeSet::new();
+        // The path of each writer, with the job that writes there.
+        let mut seen: BTreeMap<String, &str> = BTreeMap::new();
         for j in p.jobs.iter().filter(|j| j.writes) {
             for path in &j.paths {
                 let folded = path.to_ascii_lowercase();
-                ensure!(
-                    seen.iter().all(|old| *old != folded
-                        && !old.starts_with(&format!("{folded}/"))
-                        && !folded.starts_with(&format!("{old}/"))),
-                    "Overlapping writes at {path}"
-                );
-                seen.insert(folded);
+                let inside = |a: &str, b: &str| a == b || a.starts_with(&format!("{b}/"));
+                let clash = |old: &&String| inside(old, &folded) || inside(&folded, old);
+                if let Some(other) = seen.keys().find(clash).map(|old| seen[old]) {
+                    let now = &j.id;
+                    bail!(
+                        "Overlapping writes at {path}. The jobs {other} and {now} both write there, and each file has one writer"
+                    );
+                }
+                seen.insert(folded, &j.id);
             }
         }
         let needed = self.least_turns().context("Execution cycle")?;
@@ -569,14 +716,19 @@ impl Plan {
             "This plan needs at least {needed} turns. Raise max_turns from {}.",
             self.max_turns
         );
-        // A reviewer must see the writer's commit, never an older copy of
-        // the same path from the base tree. Apply this to shared reads too.
+        // A job that reads a path which another job writes needs an order
+        // with that writer. After the writer, it sees the writer's commit.
+        // When the writer waits for it, it reads the copy of the base tree,
+        // and the plan says so. With no order, a reviewer could take an
+        // older copy for the change.
         for writer in p.jobs.iter().filter(|j| j.writes) {
             for other in p.jobs.iter().filter(|j| j.id != writer.id) {
                 for path in other.paths.iter().chain(&other.references) {
                     if writer.paths.iter().any(|v| v.eq_ignore_ascii_case(path)) {
+                        let (a, b) = (&other.id, &writer.id);
+                        let ordered = self.depends_on(a, b) || self.depends_on(b, a);
                         ensure!(
-                            writer.paths.contains(path) && self.depends_on(&other.id, &writer.id),
+                            writer.paths.contains(path) && ordered,
                             "{} needs {} before reading {path}. Match the exact path and add a dependency.",
                             other.id,
                             writer.id
@@ -688,6 +840,9 @@ impl Plan {
             self.max_messages,
             self.max_turns
         );
+        if let Some(text) = self.chosen() {
+            s += &format!("Architecture {text}\n");
+        }
         if let Some(request) = &self.change_request {
             s += &format!(
                 "Change request · {} · {}\n",
@@ -702,6 +857,9 @@ impl Plan {
                 record.reported,
                 record.tokens
             );
+            for repair in &record.repairs {
+                s += &format!("Changed by the app · {repair}\n");
+            }
         }
         for (cli, caps) in &self.capabilities {
             s += &format!(

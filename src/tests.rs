@@ -218,6 +218,12 @@ fn rejection_matrix() {
     reject(|p| p.max_messages = 0);
     reject(|p| p.proposal.jobs[2].needs.clear());
     reject(|p| p.proposal.jobs[2].paths = vec!["summary.md".into()]);
+    // Two writers of one file are named, so the human can repair the plan.
+    let mut twice = sample().unwrap().plan;
+    twice.proposal.jobs[3].paths.push("summary.md".into());
+    let error = twice.validate().unwrap_err().to_string();
+    let jobs = "The jobs write and assemble both write there, and each file has one writer";
+    assert_eq!(error, format!("Overlapping writes at summary.md. {jobs}"));
     reject(|p| p.proposal.jobs[3].references.push("SUMMARY.md".into()));
     reject(|p| p.proposal.parts[0].name.clear());
     reject(|p| p.proposal.parts[0].id = "architect".to_string());
@@ -850,8 +856,12 @@ fn revision_preserves_human_choices_by_id() -> Result<()> {
     after.proposal.jobs[0].part = "replacement".into();
     after.proposal.edges[0].from = "replacement".into();
     after.sync();
+    // A revision by the architect keeps the architecture that the human chose.
+    before.option = Some(crate::options::sample()?.choices.get("A")?.clone());
+    assert!(after.option.is_none());
     after.inherit_preferences(&before);
     after.validate()?;
+    assert_eq!(after.option, before.option);
     assert_eq!(after.max_turns, 20);
     assert_eq!(after.max_messages, 11);
     assert_eq!(after.template, "# {feature}");
@@ -1147,5 +1157,265 @@ fn planning_sees_the_whole_project() -> Result<()> {
     command(&dir, &["commit", "-qm", "short names"])?;
     let short = survey(&dir, &head(&dir)?, "")?;
     assert_eq!((short.total, short.paths.len()), (1100, 1000));
+    Ok(())
+}
+
+#[test]
+fn options_wait_in_the_store_until_a_plan_takes_their_place() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let mut db = Store::open(temp.path())?;
+    let mut draft = crate::options::sample()?;
+    assert!(db.draft("demo").is_err());
+    db.save_draft(&draft)?;
+    assert_eq!(
+        db.list()?,
+        [("demo".into(), 0, "Markdown review brief".into())]
+    );
+    // A later save replaces the record.
+    draft.select("C")?;
+    db.save_draft(&draft)?;
+    assert_eq!(db.draft("demo")?.selected, "C");
+    let mut broken = draft.clone();
+    broken.selected = "Z".into();
+    assert!(db.save_draft(&broken).is_err());
+    // A record under another name is not trusted.
+    let other = serde_json::to_string(&draft)?;
+    let raw = rusqlite::Connection::open(db.dir.join("history.sqlite"))?;
+    raw.execute("INSERT INTO drafts VALUES('other',?,0)", [&other])?;
+    let error = db.draft("other").unwrap_err().to_string();
+    assert_eq!(error, "Options integrity check failed");
+    raw.execute("DELETE FROM drafts WHERE id='other'", [])?;
+    // The plan keeps the ID, and the list then shows the plan.
+    let run = crate::engine::adopt(&mut db, draft.id.clone(), sample()?.plan)?;
+    assert_eq!((run.id.as_str(), run.revision), ("demo", 1));
+    assert_eq!(
+        db.list()?,
+        [("demo".into(), 1, "Markdown review brief".into())]
+    );
+    assert_eq!(db.draft("demo")?.selected, "C");
+    assert!(crate::engine::adopt(&mut db, draft.id, sample()?.plan).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_job_with_the_id_of_a_part_gets_an_id_of_its_own() -> Result<()> {
+    let mut plan = sample()?.plan;
+    let first = &plan.proposal.jobs[0];
+    let (old, part) = (first.id.clone(), first.part.clone());
+    // A small model names the job of a part after the part.
+    let mut reply = plan.proposal.clone();
+    reply.jobs[0].id = part.clone();
+    let mut waiting = 0;
+    for need in reply.jobs.iter_mut().flat_map(|j| &mut j.needs) {
+        if *need == old {
+            *need = part.clone();
+            waiting += 1;
+        }
+    }
+    assert!(waiting > 0);
+    // The validator names the ID, for the human who writes a plan by hand.
+    plan.proposal = reply.clone();
+    let settings = plan.settings.remove(&old).unwrap();
+    plan.settings.insert(part.clone(), settings.clone());
+    let error = plan.validate().unwrap_err().to_string();
+    assert!(error.starts_with(&format!("The ID {part} names two things. ")));
+    // The app repairs the first plan of an architect. No other ID changes.
+    let notes = reply.untangle();
+    let new = format!("{part}-job");
+    let why = format!("job {part} is now {new}, because a part has the ID {part}");
+    assert_eq!(notes, [why]);
+    assert_eq!(reply.jobs[0].id, new);
+    let needs = || reply.jobs.iter().flat_map(|j| &j.needs);
+    assert_eq!(needs().filter(|n| **n == new).count(), waiting);
+    assert!(needs().all(|n| *n != part));
+    assert_eq!(reply.jobs[1].id, sample()?.plan.proposal.jobs[1].id);
+    plan.proposal = reply;
+    plan.settings.remove(&part);
+    plan.settings.insert(new, settings);
+    plan.validate()?;
+    Ok(())
+}
+
+#[test]
+fn a_job_waits_for_the_writer_of_each_file_that_it_reads() -> Result<()> {
+    let mut plan = sample()?.plan;
+    assert!(plan.proposal.order().is_empty());
+    // The architect forgot that the reviewer of a file waits for its writer.
+    let mut reply = plan.proposal.clone();
+    assert_eq!(reply.jobs[2].needs, ["write"]);
+    reply.jobs[2].needs.clear();
+    // A job that already waits for the writer of a file that it reads stays.
+    reply.jobs[3].references.push("template.md".into());
+    // A job that the writer waits for reads the file before the change.
+    reply.jobs[0].references.push("REVIEW.md".into());
+    let notes = reply.order();
+    assert_eq!(
+        notes,
+        ["inspect waits for write, because it reads SUMMARY.md"]
+    );
+    assert_eq!(reply.jobs[2].needs, ["write"]);
+    assert_eq!(reply.jobs[3].needs, plan.proposal.jobs[3].needs);
+    // The review names what the app changed in the reply.
+    plan.proposal = reply;
+    plan.planned_with = Some(PlanningRecord {
+        requested: plan.architect.clone(),
+        reported: "model / low".into(),
+        tokens: 1,
+        session: String::new(),
+        base: plan.base.clone(),
+        repairs: notes,
+    });
+    let line = "\nChanged by the app · inspect waits for write, because it reads SUMMARY.md\n";
+    assert!(plan.summary().contains(line));
+    // Both orders are valid. Only a job with no order to the writer is not.
+    plan.validate()?;
+    plan.proposal.jobs[2].needs.clear();
+    let error = plan.validate().unwrap_err().to_string();
+    let rule = "Match the exact path and add a dependency.";
+    let reader = "inspect needs write before reading SUMMARY.md.";
+    assert_eq!(error, format!("{reader} {rule}"));
+    plan.proposal.jobs[2].needs.push("write".into());
+    // A plan with no repair is stored as before.
+    plan.planned_with.as_mut().unwrap().repairs.clear();
+    assert!(!serde_json::to_string(&plan)?.contains("repairs"));
+    Ok(())
+}
+
+#[test]
+fn a_plan_names_how_it_differs_from_the_chosen_option() -> Result<()> {
+    let choices = crate::options::sample()?.choices;
+    let mut plan = sample()?.plan;
+    // A plan without a choice is stored as before, so its digest is the same.
+    assert!(!serde_json::to_string(&plan)?.contains("\"option\""));
+    let before = sample()?.digest();
+    assert!(plan.chosen().is_none());
+    // A plan can differ from the option, which is a sketch. The review names
+    // each part with no work and each part that the option does not have.
+    plan.option = Some(choices.get("B")?.clone());
+    plan.validate()?;
+    let text = plan.summary();
+    assert!(text.contains("\nParts with no work in this plan · Review brief, Brief review\n"));
+    assert!(text.contains("\nParts that option B does not have · Brief template, "));
+    // An architect also lists a part of the option with no job and with a
+    // relationship. The app leaves both out, and no other part.
+    let mut reply = sample()?.plan.proposal;
+    let mut idle = reply.parts[0].clone();
+    idle.id = "snapshot".into();
+    reply.parts.push(idle.clone());
+    idle.id = "extra".into();
+    reply.parts.push(idle);
+    let (count, links) = (reply.parts.len(), reply.edges.len());
+    for to in ["template", "extra"] {
+        reply.edges.push(Edge {
+            from: "snapshot".into(),
+            to: to.into(),
+            relation: "feeds".into(),
+        });
+    }
+    reply.trim(choices.get("A")?);
+    let kept: Vec<_> = reply.parts.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(kept.len(), count - 1);
+    assert!(kept.contains(&"extra") && !kept.contains(&"snapshot"));
+    assert_eq!(reply.edges.len(), links);
+    // A part with work stays, also when the option says that it exists.
+    let mut busy = sample()?.plan.proposal;
+    busy.parts[0].id = "snapshot".into();
+    busy.jobs[0].part = "snapshot".into();
+    busy.trim(choices.get("A")?);
+    assert_eq!(busy.parts[0].id, "snapshot");
+    // An architect that leaves out a part of the option can still return a
+    // relationship of it. That relationship goes too. One with an ID that
+    // nobody knows stays, and the plan is then refused with the ID.
+    let mut loose = sample()?.plan;
+    let links = loose.proposal.edges.len();
+    for from in ["snapshot", "ghost"] {
+        loose.proposal.edges.push(Edge {
+            from: from.into(),
+            to: "template".into(),
+            relation: "feeds".into(),
+        });
+    }
+    loose.proposal.trim(choices.get("A")?);
+    assert_eq!(loose.proposal.edges.len(), links + 1);
+    let error = loose.validate().unwrap_err().to_string();
+    assert_eq!(error, "Unknown part ghost");
+    // A changed or new part with no job is left out too, and the review
+    // then names it.
+    let mut one = sample()?.plan.proposal;
+    let mut idle = one.parts[0].clone();
+    idle.id = "brief".into();
+    one.parts.push(idle);
+    one.trim(choices.get("B")?);
+    assert!(one.parts.iter().all(|p| p.id != "brief"));
+    // The plan of the sample works on each new part of option A, so the
+    // review names no difference.
+    plan.option = Some(choices.get("A")?.clone());
+    plan.validate()?;
+    let text = plan.summary();
+    assert!(text.contains("\nArchitecture A · Template and checks · effort small\n"));
+    assert!(text.contains("\nStack · Markdown, Git\nParts · 4 new · 1 existing\n"));
+    assert!(!text.contains("Parts with no work") && !text.contains("does not have"));
+    let run = Run::new("demo".into(), 1, plan.clone())?;
+    assert_ne!(run.digest(), before);
+    // The stored option is checked like every other part of a plan.
+    let chosen = plan.option.as_mut().unwrap();
+    chosen.risk = "The brief shows token=abcdef123456 to each reader.".into();
+    let error = plan.validate().unwrap_err().to_string();
+    assert_eq!(error, "Sensitive text in the chosen architecture");
+    plan.option.as_mut().unwrap().risk = " ".into();
+    assert!(plan.validate().is_err());
+    Ok(())
+}
+
+#[test]
+fn the_architect_gets_one_request_for_each_step_of_the_options() -> Result<()> {
+    use crate::{git::*, provider::*};
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    command(dir, &["init", "-q"])?;
+    std::fs::write(dir.join("README.md"), "# Sample\n")?;
+    command(dir, &["add", "."])?;
+    command(dir, &["commit", "-qm", "fixture"])?;
+    let base = head(dir)?;
+    let plan = planning_input("Add search", dir, &base)?;
+    let options = options_input("Add search", dir, &base)?;
+    assert_eq!(
+        (&plan["mode"], &options["mode"]),
+        (&"plan".into(), &"options".into())
+    );
+    let rules = options["instructions"].as_str().unwrap();
+    for rule in [
+        "Propose three different solution architectures",
+        "Do not plan jobs.",
+        "summary, 1 or 2 sentences",
+        "Obey ASD-STE100 Simplified Technical English in all text.",
+        "Use a maximum of 20 words in each sentence.",
+        "Use the active voice and the simple present tense.",
+    ] {
+        assert!(rules.contains(rule), "{rule}");
+    }
+    assert_eq!(options["files"], plan["files"]);
+    assert!(options_input(" ", dir, &base).is_err());
+    // A prompt names the selected option. A refused prompt builds no request.
+    let mut draft = crate::options::sample()?;
+    draft.select("B")?;
+    let change = change_input(options.clone(), &draft, "  Keep one file.  ")?;
+    assert_eq!(change["selected"], "B");
+    assert_eq!(change["change_request"], "Keep one file.");
+    assert_eq!(change["options"]["options"][2]["name"], "Generated report");
+    let rule = change["change_instructions"].as_str().unwrap();
+    assert!(rule.contains("Change the selected option only."));
+    assert!(change_input(options.clone(), &draft, " ").is_err());
+    assert!(change_input(options, &draft, "Use token=abcdef123456").is_err());
+    // A choice sends the option with the usual planning request.
+    let choice = choice_input(plan.clone(), draft.current());
+    assert_eq!(choice["architecture"]["id"], "B");
+    assert_eq!(choice["instructions"], plan["instructions"]);
+    let rule = choice["architecture_instructions"].as_str().unwrap();
+    assert!(rule.contains("Each part that you return needs a job."));
+    assert!(rule.contains("Add no other part and no stack item."));
+    assert!(rule.contains("give the job to one of them"));
+    assert!(rule.contains("A job ID must differ from each part ID"));
+    assert!(rule.contains("Return a relationship only between two parts that you return."));
     Ok(())
 }

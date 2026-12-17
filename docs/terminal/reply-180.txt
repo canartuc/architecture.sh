@@ -46,5 +46,5 @@
   Reply to write · question #3 · Enter to send ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
  › ▏Type your answer here
  Your reply will be attached to this question.
- Enter send answer   Esc keep draft   Ctrl-U clear   PgUp/Dn read question
- ←/→ move cursor   Home/End jump   Ctrl+P commands
+ Enter send answer   Esc keep draft   Ctrl-U clear   ↑/↓ read question
+ ←/→ move cursor   Ctrl+A start   Ctrl+E end   Ctrl+P commands

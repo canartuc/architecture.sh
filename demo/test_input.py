@@ -62,6 +62,8 @@ class InputTests(unittest.TestCase):
         self.assertEqual(session.draft,"a")
         self.keys("KEY_PPAGE")
         self.assertEqual(self.app.dock.offset,3)
+        self.keys("KEY_SR","KEY_SF")
+        self.assertEqual(self.app.dock.offset,3)
         self.keys("KEY_NPAGE","\x15")
         self.assertEqual((self.app.dock.offset,session.draft,session.cursor),(0,"",0))
 

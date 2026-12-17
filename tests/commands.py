@@ -119,6 +119,21 @@ try:
         p.env["FIXTURE"] = case
         err = p.run("plan", "claude", "Task", ok=False)
         assert "never_leak" not in err
+    # A job that the architect named after its part gets an ID of its own in
+    # a first plan, and each job that waits for it follows.
+    p.env["FIXTURE"] = "namesake"
+    same = p.run("plan", "claude", "Same IDs").strip()
+    jobs = p.state(same)["plan"]["proposal"]["jobs"]
+    renamed = jobs[0]["part"] + "-job"
+    assert jobs[0]["id"] == renamed, jobs[0]
+    assert any(renamed in job["needs"] for job in jobs[1:]), jobs
+    # The reviewer of a file waits for its writer, and the review says what
+    # the app changed in the reply.
+    assert jobs[2]["needs"] == ["write"], jobs[2]
+    review = p.run("review", same)
+    part = jobs[0]["part"]
+    assert f"Changed by the app · job {part} is now {renamed}, because a part has the ID {part}\n" in review
+    assert "Changed by the app · inspect waits for write, because it reads SUMMARY.md\n" in review
     for case in ("nohelp", "old", "nofeature", "api", "paginate"):
         p.env["FIXTURE"] = case
         p.run("models", "codex", ok=False)
@@ -240,6 +255,81 @@ try:
     p.run("decline", key)
     assert b"Not awaiting review" in p.approve(key, ok=False, expect_prompt=False)
     p.run("cancel", key, ok=False)
+    # Three architectures before a plan. Each step is also a command.
+    p.env["FIXTURE"] = ""
+    calls = len(p.log.read_text().splitlines())
+    key = p.run("options", "claude", "Compare designs").strip()
+    assert len(key) == 12
+    draft = json.loads(p.run("options", key))
+    assert [o["id"] for o in draft["choices"]["options"]] == ["A", "B", "C"]
+    assert (draft["selected"], draft["reported"], draft["tokens"]) == (
+        "A",
+        "claude-test / unknown",
+        3,
+    )
+    assert [key, 0, "Compare designs"] in json.loads(p.run("list"))
+    table = p.run("compare", key)
+    assert table.startswith("# Compare the options\n\nRequest: Compare designs\n")
+    assert "| Effort | small | small | large |" in table
+    # A run command says what to do while no plan exists.
+    assert "No plan yet. See archsh compare" in p.run("review", key, ok=False)
+    assert "Unknown feature" in p.run("review", "nosuch", ok=False)
+    assert "Choose option A, B or C" in p.run("prompt", key, "D", "Shorter", ok=False)
+    assert "Describe your requested changes" in p.run("prompt", key, "B", " ", ok=False)
+    assert p.run("prompt", key, "B", "Keep one file").strip() == "Option B changed"
+    draft = json.loads(p.run("options", key))
+    assert draft["selected"] == "B" and draft["prompts"] == [["B", "Keep one file"]]
+    assert draft["tokens"] == 6
+    after = draft["choices"]["options"]
+    assert after[1]["cost"] == "The human asked for this: Keep one file"
+    assert draft["before"]["cost"].startswith("The brief has no fixed sections")
+    # The fixture also rewrote option A. Only the selected option changes.
+    assert after[0]["name"] == "Template and checks"
+    assert "Choose option A, B or C" in p.run("choose", key, "Z", ok=False)
+    assert p.run("choose", key, "A").strip() == key
+    state = p.state(key)
+    assert state["phase"] == "Review" and state["plan"]["option"]["id"] == "A"
+    # The fixture also returns the part that stays as it is, with no job. The
+    # plan leaves it out, and the review names no difference from option A.
+    assert "snapshot" not in [part["id"] for part in state["plan"]["proposal"]["parts"]]
+    review = p.run("review", key)
+    assert "Architecture A · Template and checks · effort small" in review
+    assert "Parts with no work" not in review and "does not have" not in review
+    # An option is a sketch. The sample plan works on no part of option B, so
+    # the review of that choice names each difference before an approval.
+    other = p.run("options", "claude", "Another choice").strip()
+    assert p.run("choose", other, "B").strip() == other
+    review = p.run("review", other)
+    assert "Parts with no work in this plan · Review brief, Brief review\n" in review
+    assert "Parts that option B does not have · Brief template, " in review
+    listed = json.loads(p.run("list"))
+    assert [key, 1, "Compare designs"] in listed
+    assert [key, 0, "Compare designs"] not in listed
+    # The options stay readable. A plan ends prompts and choices.
+    assert json.loads(p.run("options", key))["selected"] == "A"
+    assert "| Effort |" in p.run("compare", key)
+    assert "has a plan" in p.run("choose", key, "A", ok=False)
+    assert "has a plan" in p.run("prompt", key, "A", "More", ok=False)
+    assert "No options with this ID" in p.run("compare", "nosuch", ok=False)
+    p.env["FIXTURE"] = "two"
+    refusal = p.run("options", "codex", "Refused", ok=False)
+    assert "exactly three options with the IDs A, B and C" in refusal
+    # Two options of a small request can share the stack and the parts.
+    p.env["FIXTURE"] = "twins"
+    twins = json.loads(p.run("options", p.run("options", "codex", "Small").strip()))
+    assert twins["notes"] == ["Options A and B have the same stack and parts"]
+    # A text over its limit is cut and noted. The paid reply is kept.
+    p.env["FIXTURE"] = "wordy"
+    wordy = json.loads(p.run("options", p.run("options", "codex", "Wordy").strip()))
+    assert [o["summary"] for o in wordy["choices"]["options"]] == ["One. Two."] * 3
+    cut = [f"{v} summary cut to 2 sentences" for v in "ABC"]
+    assert wordy["notes"] == cut[:2] + ["B relationships left out: 1"] + cut[2:], wordy["notes"]
+    edges = wordy["choices"]["options"][1]["edges"]
+    assert all(edge["to"] != "nowhere" for edge in edges)
+    assert draft["notes"] == []
+    p.env["FIXTURE"] = ""
+    modes = [json.loads(line)[1] for line in p.log.read_text().splitlines()[calls:]]
+    assert modes == ["options"] * 2 + ["plan", "options", "plan"] + ["options"] * 3, modes
     p.env["FIXTURE"] = "ask"
     key = p.run("plan", "codex", "Ask human").strip()
     p.approve(key)

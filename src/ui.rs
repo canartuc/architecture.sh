@@ -1,10 +1,11 @@
+mod board;
 mod draw;
 pub(crate) mod font;
 mod graph;
 mod palette;
 mod revision;
 pub(crate) mod theme;
-use crate::{model::*, state::*, store::*, *};
+use crate::{model::*, options::Draft, state::*, store::*, *};
 use anyhow::{Context, Result, bail, ensure};
 use crossterm::{
     cursor,
@@ -421,7 +422,7 @@ impl App {
             ChangeRequest::new(self.example_request().unwrap_or(&self.entry), self.job())?
         };
         let candidate = if let Some(root) = &self.root {
-            let Some(mut plan) = wizard(
+            let Some(Start::Plan(plan)) = wizard(
                 term,
                 root,
                 self.run.plan.feature.clone(),
@@ -430,6 +431,7 @@ impl App {
             else {
                 return Ok(());
             };
+            let mut plan = *plan;
             plan.inherit_preferences(&self.run.plan);
             plan.change_request = Some(request);
             Run::new(self.run.id.clone(), self.run.revision + 1, plan)?
@@ -867,21 +869,31 @@ impl App {
             }
             KeyCode::Left => self.after = (self.after + 1).min(self.entry.chars().count()),
             KeyCode::Right => self.after = self.after.saturating_sub(1),
+            // A Mac laptop has no Home, End or Page keys. Control with A or E
+            // and the arrows do the same work, and the hints name only those.
             KeyCode::Home => self.after = self.entry.chars().count(),
             KeyCode::End => self.after = 0,
-            KeyCode::Up | KeyCode::Down if self.input == Input::Prompt => {
-                self.save_prompt();
-                self.select(if k.code == KeyCode::Up { -1 } else { 1 });
-                self.load_prompt();
+            KeyCode::Char('a') if k.modifiers == KeyModifiers::CONTROL => {
+                self.after = self.entry.chars().count()
             }
-            KeyCode::PageUp | KeyCode::PageDown if self.input == Input::Prompt => {
-                self.history_offset = if k.code == KeyCode::PageUp {
-                    (self.history_offset + 3).min(self.prompt_history().len().saturating_sub(3))
+            KeyCode::Char('e') if k.modifiers == KeyModifiers::CONTROL => self.after = 0,
+            KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown => {
+                let back = matches!(k.code, KeyCode::Up | KeyCode::PageUp);
+                let arrow = matches!(k.code, KeyCode::Up | KeyCode::Down);
+                let shifted = k.modifiers.contains(KeyModifiers::SHIFT);
+                if self.input != Input::Prompt {
+                    self.page(!back);
+                } else if arrow && !shifted {
+                    self.save_prompt();
+                    self.select(if back { -1 } else { 1 });
+                    self.load_prompt();
+                } else if back {
+                    let most = self.prompt_history().len().saturating_sub(3);
+                    self.history_offset = (self.history_offset + 3).min(most);
                 } else {
-                    self.history_offset.saturating_sub(3)
-                };
+                    self.history_offset = self.history_offset.saturating_sub(3);
+                }
             }
-            KeyCode::PageUp | KeyCode::PageDown => self.page(k.code == KeyCode::PageDown),
             KeyCode::Char('u') if k.modifiers.contains(KeyModifiers::CONTROL) => {
                 self.entry.clear();
                 self.after = 0;
@@ -1379,7 +1391,11 @@ fn home_page(term: &mut Screen, db: &Store) -> Result<Option<(String, u32)>> {
                     2,
                     5 + (i - skip) as u16,
                     w,
-                    &format!("{id}  r{rev}   {name}"),
+                    // Revision 0 marks options that wait for a choice.
+                    &match rev {
+                        0 => format!("{id}  options   {name}"),
+                        _ => format!("{id}  r{rev}   {name}"),
+                    },
                     if i == sel { highlight() } else { normal() },
                 );
             }
@@ -1411,12 +1427,41 @@ fn home_page(term: &mut Screen, db: &Store) -> Result<Option<(String, u32)>> {
         }
     }
 }
+/// Wait for a request to an architect. Esc stops the CLI turn.
+fn await_turn<T>(
+    term: &mut Screen,
+    label: &str,
+    task: std::thread::JoinHandle<Result<T>>,
+) -> Result<T> {
+    term.draw(|f| {
+        put(f, 2, 2, f.area().width.saturating_sub(4), label, accent());
+    })?;
+    while !task.is_finished() {
+        if event::poll(Duration::from_millis(120))?
+            && let Event::Key(key) = next_event()?
+            && (exit(key) || key.code == KeyCode::Esc)
+        {
+            process::stop();
+            break;
+        }
+    }
+    let result = process::joined(task.join(), "Planner");
+    if process::STOP.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        bail!("cancelled");
+    }
+    result
+}
+/// What the architect returned for a new request.
+enum Start {
+    Plan(Box<Plan>),
+    Options(Box<Draft>),
+}
 fn wizard(
     term: &mut Screen,
     root: &Path,
     mut feature: String,
     previous: Option<(&Run, &ChangeRequest)>,
-) -> Result<Option<Plan>> {
+) -> Result<Option<Start>> {
     let mut architect = if let Some((prior, _)) = previous {
         prior.plan.architect.clone()
     } else if provider::probe(Cli::Claude).is_ok() {
@@ -1424,16 +1469,21 @@ fn wizard(
     } else {
         Settings::new(Cli::Codex)
     };
-    let payload_for = |name: &str| -> Result<serde_json::Value> {
-        let data = provider::planning_input(name, root, &git::head(root)?)?;
+    let payload_for = |name: &str, three: bool| -> Result<serde_json::Value> {
+        let base = git::head(root)?;
         Ok(match previous {
-            Some((prior, request)) => revision::payload(data, prior, request),
-            None => data,
+            Some((prior, request)) => {
+                revision::payload(provider::planning_input(name, root, &base)?, prior, request)
+            }
+            None if three => provider::options_input(name, root, &base)?,
+            None => provider::planning_input(name, root, &base)?,
         })
     };
     let mut caps = Capabilities::default();
+    // A new request asks for three architectures first. The human can skip them.
+    let mut three = previous.is_none();
     let mut preview = if previous.is_some() {
-        Some(payload_for(&feature)?)
+        Some(payload_for(&feature, three)?)
     } else {
         None
     };
@@ -1469,7 +1519,12 @@ fn wizard(
             put(f, 2, 4, w, "Ctrl+P commands    Esc back", dim());
             let text = if let Some(v) = &preview {
                 format!(
-                    "Review the exact data for the planning request\n{}",
+                    "Review the exact data for the {}\n{}",
+                    if three {
+                        "request for three architectures"
+                    } else {
+                        "planning request"
+                    },
                     serde_json::to_string_pretty(v).unwrap()
                 )
             } else {
@@ -1482,10 +1537,17 @@ fn wizard(
                 2,
                 a.height - 2,
                 w,
-                if preview.is_some() {
-                    "Y send to selected CLI · uses quota    ↑/↓ scroll    Esc edit"
-                } else {
-                    "Enter preview committed context    Esc cancel"
+                match (preview.is_some(), previous.is_some(), three) {
+                    (false, ..) => "Enter preview committed context    Tab architect    Esc cancel",
+                    (true, true, _) => {
+                        "Y send to selected CLI · uses quota    ↑/↓ scroll    Esc edit"
+                    }
+                    (true, false, true) => {
+                        "Y send · uses quota    o three options first: on    m model    e effort    ↑/↓ scroll    Esc edit"
+                    }
+                    (true, false, false) => {
+                        "Y send · uses quota    o three options first: off    m model    e effort    ↑/↓ scroll    Esc edit"
+                    }
                 },
                 accent(),
             );
@@ -1501,7 +1563,7 @@ fn wizard(
             event => event,
         };
         note.clear();
-        let reply = (|| -> Result<Option<Plan>> {
+        let reply = (|| -> Result<Option<Start>> {
             if let Event::Paste(v) = &ev
                 && preview.is_none()
             {
@@ -1529,50 +1591,39 @@ fn wizard(
                         let name = feature.clone();
                         let settings = architect.clone();
                         let dir = root.to_owned();
+                        if three {
+                            let task = std::thread::spawn(move || sketch(&name, settings, payload));
+                            let label = "Asking for three architectures in an isolated CLI turn…   Esc cancels";
+                            let draft = await_turn(term, label, task)?;
+                            return Ok(Some(Start::Options(Box::new(draft))));
+                        }
                         let task =
                             std::thread::spawn(move || planning(&dir, &name, settings, payload));
-                        term.draw(|f| {
-                            put(
-                                f,
-                                2,
-                                2,
-                                f.area().width.saturating_sub(4),
-                                "Planning in an isolated CLI turn…   Esc cancels",
-                                accent(),
-                            );
-                        })?;
-                        while !task.is_finished() {
-                            if event::poll(Duration::from_millis(120))?
-                                && let Event::Key(key) = next_event()?
-                                && (exit(key) || key.code == KeyCode::Esc)
-                            {
-                                process::stop();
-                                break;
-                            }
-                        }
-                        let result = process::joined(task.join(), "Planner");
-                        if process::STOP.swap(false, std::sync::atomic::Ordering::Relaxed) {
-                            bail!("cancelled");
-                        }
-                        return Ok(Some(result?));
+                        let label = "Planning in an isolated CLI turn…   Esc cancels";
+                        return Ok(Some(Start::Plan(Box::new(await_turn(term, label, task)?))));
+                    }
+                    KeyCode::Char('o') if preview.is_some() && previous.is_none() => {
+                        three = !three;
+                        scroll = 0;
+                        preview = Some(payload_for(&feature, three)?);
                     }
                     KeyCode::Enter if preview.is_none() => {
                         scroll = 0;
-                        preview = Some(payload_for(&feature)?);
+                        preview = Some(payload_for(&feature, three)?);
                     }
                     KeyCode::Tab => {
                         architect = Settings::new(architect.cli.other());
                         caps = Capabilities::default();
                     }
-                    KeyCode::F(2) | KeyCode::F(3) => {
+                    // The letters work on the preview, where no text is typed.
+                    KeyCode::F(2 | 3) | KeyCode::Char('m' | 'e')
+                        if preview.is_some() || matches!(k.code, KeyCode::F(_)) =>
+                    {
                         if caps.models.is_empty() {
                             caps = provider::discover(architect.cli)?;
                         }
-                        configure(
-                            &mut architect,
-                            &caps,
-                            if k.code == KeyCode::F(2) { 'm' } else { 'e' },
-                        );
+                        let model = matches!(k.code, KeyCode::F(2) | KeyCode::Char('m'));
+                        configure(&mut architect, &caps, if model { 'm' } else { 'e' });
                     }
                     _ if preview.is_some() => {}
                     KeyCode::Backspace => {
@@ -1596,6 +1647,98 @@ fn wizard(
         }
     }
 }
+/// Show three architectures until the human chooses one or leaves. A prompt
+/// or a choice goes to the architect only after Y on this screen.
+fn choose(
+    term: &mut Screen,
+    mut live: Option<(&Path, &mut Store)>,
+    draft: Draft,
+) -> Result<Option<Run>> {
+    use board::{Board, Mode, Step};
+    let mut board = Board::new(draft);
+    loop {
+        term.draw(|f| board.draw(f))?;
+        let step = match next_event()? {
+            Event::Key(k) if exit(k) => Step::Leave,
+            Event::Key(k) if k.kind == KeyEventKind::Press => board.key(k),
+            Event::Paste(text) => {
+                board.paste(&pasted(&text));
+                continue;
+            }
+            _ => continue,
+        };
+        let Some((root, db)) = live.as_mut() else {
+            match step {
+                Step::Stay => continue,
+                Step::Leave => return Ok(None),
+                Step::Choose => return Ok(Some(crate::demo::sample()?)),
+                Step::Change(_) => {
+                    board.mode = Mode::Prompt;
+                    board.note = "The offline sample does not call an architect".into();
+                }
+            }
+            continue;
+        };
+        let (root, db): (&Path, &mut Store) = (*root, &mut **db);
+        let draft = board.draft.clone();
+        let leaving = step == Step::Leave;
+        let done = (|| -> Result<Option<Run>> {
+            match step {
+                Step::Stay => {}
+                // Each reply of the architect is saved when it arrives. Only
+                // the selection is new here, so a failure must not keep the
+                // human on this screen.
+                Step::Leave => drop(db.save_draft(&draft)),
+                Step::Change(text) => {
+                    let base = provider::options_input(&draft.feature, root, &git::head(root)?)?;
+                    let input = provider::change_input(base, &draft, &text)?;
+                    let task = std::thread::spawn(move || amend(draft, text, input));
+                    let next = await_turn(term, "Asking the architect…   Esc cancels", task)?;
+                    db.save_draft(&next)?;
+                    board.note = format!("{} · not approved", next.report());
+                    for note in &next.notes {
+                        board.note += &format!(" · {note}");
+                    }
+                    board.draft = next;
+                    board.entry.clear();
+                    board.mode = Mode::Browse;
+                }
+                Step::Choose => {
+                    db.save_draft(&draft)?;
+                    let dir = root.to_owned();
+                    let id = draft.id.clone();
+                    let task = std::thread::spawn(move || settle(&dir, &draft));
+                    let plan = await_turn(term, "Planning the chosen option…   Esc cancels", task)?;
+                    return Ok(Some(engine::adopt(db, id, plan)?));
+                }
+            }
+            Ok(None)
+        })();
+        match done {
+            Ok(Some(run)) => return Ok(Some(run)),
+            Ok(None) if leaving => return Ok(None),
+            Ok(None) => {}
+            Err(e) => {
+                board.mode = if board.mode == Mode::SendPrompt {
+                    Mode::Prompt
+                } else {
+                    Mode::Browse
+                };
+                board.note = clean(&format!("{e:#}"));
+            }
+        }
+    }
+}
+pub fn demo_options(choice: Appearance) -> Result<()> {
+    screen(choice, |term| {
+        let Some(sample) = choose(term, None, crate::options::sample()?)? else {
+            return Ok(());
+        };
+        let mut app = App::new(sample, None, None);
+        app.note = "Offline sample · the plan below is fixed for every option".into();
+        run(term, app)
+    })
+}
 pub fn project(args: &[&str], choice: Appearance) -> Result<()> {
     let root = match git::root() {
         Err(_) if args.is_empty() => {
@@ -1616,25 +1759,42 @@ pub fn project(args: &[&str], choice: Appearance) -> Result<()> {
                 },
                 _ => (String::new(), 0),
             };
-            if !id.is_empty() {
-                let r = db.load(&id, None)?;
-                if r.phase == Phase::Running
-                    && let Ok(_lock) = db.lock(&id)
-                {
-                    db.change(&id, r.revision, |s| {
-                        s.recover();
-                        s.expire(now());
-                        Ok(())
-                    })?;
+            let draft = if id.is_empty() {
+                let feature = args.get(1).copied().unwrap_or_default().into();
+                match wizard(term, &root, feature, None)? {
+                    Some(Start::Plan(plan)) => break (engine::create(&mut db, *plan)?, 0),
+                    Some(Start::Options(draft)) => {
+                        db.save_draft(&draft)?;
+                        Some(*draft)
+                    }
+                    None => None,
                 }
-                break (db.load(&id, None)?, selected);
+            } else {
+                match db.load(&id, None) {
+                    Ok(r) => {
+                        if r.phase == Phase::Running
+                            && let Ok(_lock) = db.lock(&id)
+                        {
+                            db.change(&id, r.revision, |s| {
+                                s.recover();
+                                s.expire(now());
+                                Ok(())
+                            })?;
+                        }
+                        break (db.load(&id, None)?, selected);
+                    }
+                    // A request with options and no plan yet.
+                    Err(e) => Some(db.draft(&id).map_err(|_| e)?),
+                }
+            };
+            if let Some(draft) = draft
+                && let Some(r) = choose(term, Some((&root, &mut db)), draft)?
+            {
+                break (r, 0);
             }
-            let feature = args.get(1).copied().unwrap_or_default().into();
-            match wizard(term, &root, feature, None)? {
-                Some(plan) => break (engine::create(&mut db, plan)?, 0),
-                // Esc goes back to the project list it was opened from.
-                None if args.is_empty() => continue,
-                None => return Ok(()),
+            // Esc goes back to the project list it was opened from.
+            if !args.is_empty() {
+                return Ok(());
             }
         };
         let archived = selected > 0 && selected < r.revision;

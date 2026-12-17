@@ -1,0 +1,81 @@
+{
+  "options": [
+    {
+      "id": "A",
+      "name": "Template and checks",
+      "summary": "Agents fill a Markdown template from a pinned Git snapshot. A separate check verifies each evidence link before sign-off.",
+      "gain": "Each brief has the same sections, and a second agent checks the links.",
+      "cost": "A change to the template needs a new revision of the plan.",
+      "risk": "A changed base makes the evidence links wrong.",
+      "effort": "small",
+      "stack": [
+        { "name": "Markdown", "new": false },
+        { "name": "Git", "new": false }
+      ],
+      "parts": [
+        { "id": "snapshot", "name": "Git snapshot", "state": "existing" },
+        { "id": "template", "name": "Brief template", "state": "new" },
+        { "id": "summary", "name": "Change summary", "state": "new" },
+        { "id": "assembly", "name": "Brief assembly", "state": "new" },
+        { "id": "evidence", "name": "Evidence check", "state": "new" }
+      ],
+      "edges": [
+        { "from": "snapshot", "to": "summary", "relation": "changes" },
+        { "from": "template", "to": "summary", "relation": "sections" },
+        { "from": "summary", "to": "assembly", "relation": "Markdown" },
+        { "from": "assembly", "to": "evidence", "relation": "links" },
+        { "from": "evidence", "to": "summary", "relation": "feedback" }
+      ]
+    },
+    {
+      "id": "B",
+      "name": "One brief file",
+      "summary": "One agent writes the full brief into one Markdown file. A second agent reads the file and reports defects.",
+      "gain": "One file is easy to read and to change.",
+      "cost": "The brief has no fixed sections, so two briefs can differ.",
+      "risk": "The writer can omit a claim, and the reviewer does not see the gap.",
+      "effort": "small",
+      "stack": [
+        { "name": "Markdown", "new": false }
+      ],
+      "parts": [
+        { "id": "snapshot", "name": "Git snapshot", "state": "existing" },
+        { "id": "brief", "name": "Review brief", "state": "new" },
+        { "id": "review", "name": "Brief review", "state": "new" }
+      ],
+      "edges": [
+        { "from": "snapshot", "to": "brief", "relation": "changes" },
+        { "from": "brief", "to": "review", "relation": "Markdown" },
+        { "from": "review", "to": "brief", "relation": "feedback" }
+      ]
+    },
+    {
+      "id": "C",
+      "name": "Generated report",
+      "summary": "A script collects the changes and the test results into JSON. A generator turns the JSON into the Markdown brief.",
+      "gain": "The brief shows measured data, and no person copies the data.",
+      "cost": "The team must write and maintain a script and a generator.",
+      "risk": "A change in the test output format stops the generator.",
+      "effort": "large",
+      "stack": [
+        { "name": "Markdown", "new": false },
+        { "name": "JSON", "new": true },
+        { "name": "Python", "new": true }
+      ],
+      "parts": [
+        { "id": "snapshot", "name": "Git snapshot", "state": "existing" },
+        { "id": "collector", "name": "Data collector", "state": "new" },
+        { "id": "generator", "name": "Brief generator", "state": "new" },
+        { "id": "brief", "name": "Review brief", "state": "new" }
+      ],
+      "edges": [
+        { "from": "snapshot", "to": "collector", "relation": "changes" },
+        { "from": "collector", "to": "generator", "relation": "JSON" },
+        { "from": "generator", "to": "brief", "relation": "Markdown" }
+      ]
+    }
+  ],
+  "recommended": "A",
+  "reason": "It gives fixed sections and a separate check with no new tool.",
+  "questions": []
+}

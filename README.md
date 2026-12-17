@@ -1,10 +1,10 @@
 # architecture.sh
 
-**Describe a change. Read the plan as a map. Approve one exact revision. Claude Code and Codex do the work in isolated worktrees, and you review the patch.**
+**Describe a change. Choose one of three architectures. Approve one exact plan. Claude Code and Codex do the work in isolated worktrees, and you review the patch.**
 
 [![macOS](https://github.com/canartuc/architecture.sh/actions/workflows/check.yml/badge.svg)](https://github.com/canartuc/architecture.sh/actions/workflows/check.yml)
 
-**v0.2.0 · macOS Apple Silicon · source-available** under the [Community License v1.0](LICENSE). See [enterprise eligibility](ENTERPRISE.md). The executable is `archsh`.
+**v0.3.0 · macOS Apple Silicon · source-available** under the [Community License v1.0](LICENSE). See [enterprise eligibility](ENTERPRISE.md). The executable is `archsh`.
 
 ![The architecture map of the offline demo. Part 2 is selected and waits for an answer.](docs/screenshots/map.png)
 
@@ -12,6 +12,7 @@ This is the offline demo, `archsh demo --question`. Part 2 is waiting for you. P
 
 ## What you get
 
+- **Three architectures to choose from.** The architect proposes options A, B and C. Each option says what you gain, what you pay and what can go wrong, in one or two short sentences.
 - **A plan you can read.** The map shows the parts that a change works on and the relationships that the architect names between them. A separate work order shows which assignments can run in parallel.
 - **Nothing starts without you.** You approve one exact revision by typing its eight characters. A changed plan or a moved Git base cancels the approval.
 - **Two providers in one run.** Give each assignment to Claude Code or Codex. Agents can ask each other, the architect or you.
@@ -20,15 +21,26 @@ This is the offline demo, `archsh demo --question`. Part 2 is waiting for you. P
 
 ## How it works
 
-1. **Describe the change.** Run `archsh new` in a Git checkout and check the exact planning payload before you send it.
-2. **The architect proposes.** The Claude Code or Codex CLI that you already use returns parts, relationships and assignments.
-3. **You review and approve.** Change models, effort, skills and message routes first. A proposal alone cannot start workers.
-4. **Workers run.** The runner checks every dispatch against the approved plan. Each agent gets scoped text files and returns edits and evidence.
-5. **You inspect the patch.** `archsh diff` prints it. You decide what to integrate.
+1. **Describe the change.** Run `archsh new` in a Git checkout and check the exact request before you send it.
+2. **Choose an architecture.** The Claude Code or Codex CLI that you already use returns three options. Compare them, change one with a prompt, and choose.
+3. **The architect plans.** It returns the parts, relationships and assignments for the option that you chose.
+4. **You review and approve.** Change models, effort, skills and message routes first. A choice or a proposal alone cannot start workers.
+5. **Workers run.** The runner checks every dispatch against the approved plan. Each agent gets scoped text files and returns edits and evidence.
+6. **You inspect the patch.** `archsh diff` prints it. You decide what to integrate.
 
 ## A tour
 
 Every picture below is a frame of the offline demo, so you can reach each one yourself.
+
+### Choose one of three architectures
+
+![Three options side by side. Option A is selected and recommended.](docs/screenshots/options.png)
+
+Run `archsh demo --options` to open this screen offline. Each card has a summary, then **+** the gain, **-** the cost and **!** the risk, then the stack and the parts. Press **1**, **2** or **3** to select an option, and **g** to see its parts as a map.
+
+![The comparison of the three options as a Markdown table.](docs/screenshots/compare.png)
+
+**c** compares the options in one Markdown table. `archsh compare FEATURE_ID > options.md` writes the same table to a file. To change an option, select it, press **/** and type, such as “Use SQLite and no server.” The architect changes that option only. **Enter** asks the architect to plan the selected option. Each request needs a capital **Y** because it uses your provider quota. A choice is not an approval.
 
 ### See what runs when
 
@@ -72,29 +84,21 @@ Direct Apple Terminal sessions load JetBrains Mono Nerd Font temporarily for the
 
 ## Install
 
-For an offline installation on another Mac, unpack `archsh-v0.2.0-aarch64-apple-darwin-offline.zip`, open the extracted folder in Terminal, run `shasum -a 256 -c SHA256SUMS`, then use the commands below. The installer uses the archive next to it. Fonts, the demo and the gallery are built into the executable.
-
-With a built checkout, run the installer from the project directory. It finds the matching archive in `dist/`. For a downloaded release, place the installer and matching Apple Silicon archive in the same directory.
+Paste this line in Terminal on an Apple Silicon Mac:
 
 ```sh
-less install.sh
-sh install.sh
-"$HOME/.local/bin/archsh" --theme tokyo-night demo --question
+curl -fsSL https://github.com/canartuc/architecture.sh/releases/latest/download/install.sh | sh
 ```
 
-The [releases page](https://github.com/canartuc/architecture.sh/releases) lists published installers and checksums. A standalone installer downloads its version from GitHub if a local archive is absent. It verifies the embedded SHA-256 and checks the binary's ad-hoc signature, version and license. A local archive is copied without the quarantine mark of a browser download, so the checksum alone decides whether it is trusted. Use `--prefix /absolute/path` for a custom location. Installation leaves shell profiles alone. If needed, add `$HOME/.local/bin` to PATH.
+The installer prints the next step. Then open the offline sample:
 
 ```sh
-sh install.sh --archive archsh-v0.2.0-aarch64-apple-darwin.tar.gz
-sh install.sh --uninstall
+archsh demo --question
 ```
 
-Removal applies to any installed build of the installer's version and preserves any explicitly installed user fonts. It leaves personal history, preferences, caches, worktrees and evidence in `~/Library/Application Support/architecture.sh`. Back up any wanted results before deleting that directory. Builds are ad-hoc signed for Apple Silicon. They have no Apple Developer ID notarization. If your policy requires trusted binaries, build locally with stable Rust, Command Line Tools and Git.
+To update, paste the same line again. To remove the app, add `-s -- --uninstall` to the end of the line. Your project history stays on your Mac.
 
-```sh
-cargo build --release --locked
-./target/release/archsh demo
-```
+[Install details](docs/install.md) has the offline package, a different folder, the checks that the installer does, and a build from source.
 
 ## Try the offline demo
 
@@ -121,7 +125,7 @@ archsh --theme tokyo-night demo --question
 | c, m, e | Cycle provider, advertised model, effort. The message line names the result |
 | s, Space, +, d | View skills, toggle, add Markdown or inline instructions, remove custom skill |
 | E, T, D, P | Edit plan JSON, edit template, reset template, load project template |
-| a, PgUp/PgDn | Inspect approval and scroll. Type the eight displayed characters and Enter. |
+| a, ↑/↓ | Inspect approval and scroll. Type the eight displayed characters and Enter. |
 | n | Decline the proposal |
 | l, d, v | Events, patch, Markdown review |
 | z, x, w | Pause new dispatch, cancel, explicitly continue |
@@ -133,16 +137,21 @@ archsh --theme tokyo-night demo --question
 
 Outside a Git repository, running `archsh` opens the offline sample. In a checkout, the same command opens project history. Press **n** to describe a feature or **d** for the demo.
 
-Use a trusted Git repository with a commit and an up-to-date Git supporting `merge-tree --write-tree`. Sign in to your installed CLI. Each provider has separate usage terms and limits. Model requests use quota. Run `archsh doctor` to check availability, then `archsh new`. Use Tab to choose the architect, F2 and F3 to configure it, and Enter to inspect the exact planning context. Y requests a plan. The optional CLI path sends immediately.
+Use a trusted Git repository with a commit and an up-to-date Git supporting `merge-tree --write-tree`. Sign in to your installed CLI. Each provider has separate usage terms and limits. Model requests use quota. Run `archsh doctor` to check availability, then `archsh new`. Use Tab to choose the architect and Enter to inspect the exact request. On that screen, **m** and **e** set the model and the effort, and **o** skips the three options. Y sends the request. The commands below send immediately.
 
 ```sh
 archsh doctor
 archsh models codex
 archsh preview 'Add a usage example to README.md'
-archsh plan codex 'Add a usage example to README.md'
+archsh options codex 'Add a usage example to README.md'
+archsh compare FEATURE_ID
+archsh prompt FEATURE_ID B 'Use one file'
+archsh choose FEATURE_ID B
 archsh list
 archsh resume FEATURE_ID
 ```
+
+`archsh plan codex 'FEATURE'` asks for a plan with no options first.
 
 A proposal alone cannot start workers. Review the architecture and plan. Press **Enter** to answer an open planning question. Preview the payload and press **Y** to request a revised design. Inspect the proposal and save with **Enter** before approving. Customize the assignments and message routes before approving. The CLI equivalent is `archsh review FEATURE_ID` followed by `archsh approve FEATURE_ID` in a local terminal. Keep machine-generated results under review. Scope, path and revision checks are local. Agents receive scoped text files and return structured edits. Semantic checks reported by agents need independent verification. This release does not run arbitrary test commands or edit binary files.
 

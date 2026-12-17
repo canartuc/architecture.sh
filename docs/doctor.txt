@@ -1,4 +1,4 @@
-archsh 0.2.0 · macos aarch64
+archsh 0.3.0 · macos aarch64
 Claude Code · 2.1.349 (Claude Code) · structured true · native plan flag true · subscription login detected
 Codex · codex-cli 0.178.0 · structured true · native plan flag false · subscription login detected
 Git · git version 2.56.1

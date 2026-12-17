@@ -139,6 +139,47 @@ pub(super) fn draw(
     area: Rect,
 ) -> Vec<String> {
     let (nodes, links) = network(r, who, order);
+    render(f, nodes, links, order, beat, area)
+}
+/// The map of one option: each part with its state, and the relations.
+pub(super) fn sketch(
+    f: &mut Frame,
+    option: &crate::options::Alternative,
+    focus: usize,
+    area: Rect,
+) -> Vec<String> {
+    let nodes = option
+        .parts
+        .iter()
+        .enumerate()
+        .map(|(i, part)| Node {
+            key: part.id.clone(),
+            title: format!("{} {}", i + 1, part.name),
+            detail: String::new(),
+            state: format!("{:?}", part.state).to_lowercase(),
+            selected: i == focus,
+        })
+        .collect();
+    let at = |key: &str| option.parts.iter().position(|p| p.id == key).unwrap();
+    let links = option
+        .edges
+        .iter()
+        .map(|edge| Link {
+            from: at(&edge.from),
+            to: at(&edge.to),
+            text: edge.relation.clone(),
+        })
+        .collect();
+    render(f, nodes, links, false, false, area)
+}
+fn render(
+    f: &mut Frame,
+    nodes: Vec<Node>,
+    links: Vec<Link>,
+    order: bool,
+    beat: bool,
+    area: Rect,
+) -> Vec<String> {
     let compact = area.width >= 76 && nodes.iter().all(|n| n.title.width() <= 16);
     let columns = if nodes.len() > 4 && (area.width >= 90 || compact) {
         3
@@ -380,9 +421,9 @@ pub(super) fn draw(
             center(f, row(2), &n.detail, dim());
         }
         let state = match n.state.as_str() {
-            "Passed" => good(),
+            "Passed" | "new" => good(),
             "Running" => accent(),
-            "Needs you" | "Waiting" => highlight(),
+            "Needs you" | "Waiting" | "changed" => highlight(),
             "Failed" | "Unknown" => bad(),
             _ => draw::links(),
         };

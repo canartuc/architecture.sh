@@ -60,25 +60,20 @@ def offline(target, version, binary):
     """Keep the installer next to the exact archive it verifies, even offline."""
     guide = f"""architecture.sh v{version} for Apple Silicon Macs
 
-Open Terminal in this extracted folder and run
+Open Terminal in this folder and run
 
-    shasum -a 256 -c SHA256SUMS
-    less install.sh
     sh install.sh
-    "$HOME/.local/bin/archsh" demo --question
 
-Press Enter to answer the question, type your reply and press Enter again.
-Ctrl+P opens the command palette. Search for font, theme or gallery.
-Press q to leave the demo.
+The installer uses the archive in this folder and needs no network.
+It prints the next step. Then try the offline sample:
 
-JetBrains Mono Nerd Font and six other families are inside the executable.
-Apple Terminal can use the current tab temporarily. In other terminals,
-choose Change font, press i and confirm to install for your user, then
-select JetBrainsMono Nerd Font in the terminal profile.
+    archsh demo --question
 
-The demo works offline. Running a live plan requires Git and a signed-in
-Claude Code or Codex CLI. To remove the app, run sh install.sh --uninstall.
-History and fonts you explicitly installed stay on your machine.
+To check the files first:   shasum -a 256 -c SHA256SUMS
+To remove the app:          sh install.sh --uninstall
+
+A live plan needs Git and a signed-in Claude Code or Codex CLI.
+Your history and the fonts you installed stay on your Mac.
 """
     files = {
         "INSTALL.txt": guide.encode(),
