@@ -15,52 +15,88 @@ pub(super) fn payload(
     data
 }
 
-fn describe(job: &Job) -> String {
+/// The steps that a job waits for, as their numbers in its plan.
+fn after(plan: &Proposal, needs: &[String]) -> String {
+    let numbers: Vec<_> = needs.iter().map(|id| plan.number(id).to_string()).collect();
+    match numbers.len() {
+        0 => "nothing".into(),
+        1 => format!("step {}", numbers[0]),
+        _ => format!("steps {}", numbers.join(", ")),
+    }
+}
+fn describe(plan: &Proposal, job: &Job) -> String {
     format!(
-        "{} · {} / {} · {} · {} {:?} · after {:?}",
-        job.id,
-        job.part,
+        "step {} · {} · {} · {} · {} · {} · starts after {}",
+        plan.number(&job.id),
+        job.task,
+        plan.named(&job.part),
         job.role,
         job.cli,
-        if job.writes { "write" } else { "read" },
-        job.paths,
-        job.needs
+        job.scope(),
+        after(plan, &job.needs)
     )
 }
 
-pub(super) fn changes(before: &Plan, after: &Plan) -> String {
-    let (a, b) = (&before.proposal, &after.proposal);
+/// What a proposal changes, one line for each change. A step has its number
+/// in the plan that holds it: the new plan, or the old one for a removed step.
+/// A value of a step in plain words: a text with no quotes, and yes or no.
+fn plain(value: &serde_json::Value) -> String {
+    match value.as_bool() {
+        Some(on) => ["no", "yes"][usize::from(on)].into(),
+        None => value.as_str().unwrap_or_default().into(),
+    }
+}
+/// The items of a list of texts.
+fn texts(list: &[serde_json::Value]) -> Vec<String> {
+    list.iter().map(plain).collect()
+}
+/// One line for each item that a list got, and one for each that it lost.
+fn items(lines: &mut Vec<String>, name: &str, old: &[String], new: &[String]) {
+    for (mark, list, other) in [("+", new, old), ("−", old, new)] {
+        for item in list.iter().filter(|item| !other.contains(item)) {
+            lines.push(format!("{mark} {name} · {item}"));
+        }
+    }
+}
+pub(super) fn changes(before: &Plan, after_plan: &Plan) -> String {
+    let (a, b) = (&before.proposal, &after_plan.proposal);
     let mut lines = Vec::new();
     for part in &b.parts {
         match a.parts.iter().find(|p| p.id == part.id) {
             None => lines.push(format!(
-                "+ Part {} · {} / {}",
-                part.id, part.slice, part.name
+                "+ Part · {} / {} — {}",
+                part.slice, part.name, part.purpose
             )),
-            Some(old) if old != part => lines.push(format!(
-                "~ Part {} · {} / {} → {} / {} · {}",
-                part.id, old.slice, old.name, part.slice, part.name, part.purpose
+            // A part that keeps its name and its slice has a new purpose.
+            Some(old) if (&old.slice, &old.name) == (&part.slice, &part.name) => {
+                if old.purpose != part.purpose {
+                    lines.push(format!("~ Part {} · purpose   {}", part.name, part.purpose));
+                }
+            }
+            Some(old) => lines.push(format!(
+                "~ Part {} · {} / {} → {} / {} — {}",
+                old.name, old.slice, old.name, part.slice, part.name, part.purpose
             )),
-            _ => {}
         }
     }
     for part in &a.parts {
         if !b.parts.iter().any(|p| p.id == part.id) {
-            lines.push(format!("− Part {} · {}", part.id, part.name));
+            lines.push(format!("− Part · {}", part.name));
         }
     }
-    for (symbol, source, other) in [("+", b, a), ("−", a, b)] {
+    for (symbol, age, source, other) in [("+", "New", b, a), ("−", "Old", a, b)] {
         for edge in &source.edges {
             if !other.edges.contains(edge) {
+                let (from, to) = (source.named(&edge.from), source.named(&edge.to));
                 lines.push(format!(
-                    "{symbol} Link {} → {} · {}",
-                    edge.from, edge.to, edge.relation
+                    "{symbol} Relationship · {from} → {to} · {}",
+                    edge.relation
                 ));
             }
         }
         for job in &source.jobs {
             if !other.jobs.iter().any(|j| j.id == job.id) {
-                lines.push(format!("{symbol} Assignment {}", describe(job)));
+                lines.push(format!("{symbol} {age} {}", describe(source, job)));
             }
         }
     }
@@ -70,12 +106,46 @@ pub(super) fn changes(before: &Plan, after: &Plan) -> String {
         {
             let from = serde_json::to_value(old).unwrap();
             let to = serde_json::to_value(job).unwrap();
+            let step = b.number(&job.id);
             for (field, value) in to.as_object().unwrap() {
-                if from[field] != *value {
-                    lines.push(format!(
-                        "~ {} · {field}   {} → {value}",
-                        job.id, from[field]
-                    ));
+                if from[field] == *value {
+                    continue;
+                }
+                let label = match field.as_str() {
+                    "paths" => "file",
+                    "references" => "reads also",
+                    "outputs" => "delivers",
+                    "checks" => "check",
+                    "writes" => "writes files",
+                    name => name,
+                };
+                match (field.as_str(), from[field].as_array(), value.as_array()) {
+                    ("needs", ..) => lines.push(format!(
+                        "~ Step {step} · starts after   {} → {}",
+                        after(a, &old.needs),
+                        after(b, &job.needs)
+                    )),
+                    ("part", ..) => lines.push(format!(
+                        "~ Step {step} · part   {} → {}",
+                        a.named(&old.part),
+                        b.named(&job.part)
+                    )),
+                    ("cli", ..) => {
+                        lines.push(format!("~ Step {step} · agent   {} → {}", old.cli, job.cli));
+                    }
+                    // An item of a list is new or it is gone.
+                    (_, Some(was), Some(now)) => {
+                        let count = lines.len();
+                        let name = format!("Step {step} · {label}");
+                        items(&mut lines, &name, &texts(was), &texts(now));
+                        if lines.len() == count {
+                            lines.push(format!("~ {name}   the order changed"));
+                        }
+                    }
+                    _ => {
+                        let (was, now) = (plain(&from[field]), plain(value));
+                        lines.push(format!("~ Step {step} · {label}   {was} → {now}"));
+                    }
                 }
             }
         }
@@ -84,28 +154,29 @@ pub(super) fn changes(before: &Plan, after: &Plan) -> String {
         (
             "Architect",
             before.architect.label(),
-            after.architect.label(),
+            after_plan.architect.label(),
         ),
-        ("Base", before.base.clone(), after.base.clone()),
-        (
-            "Questions",
-            format!("{:?}", a.questions),
-            format!("{:?}", b.questions),
-        ),
-        ("Risks", format!("{:?}", a.risks), format!("{:?}", b.risks)),
-        (
-            "Denied routes",
-            format!("{:?}", before.denied),
-            format!("{:?}", after.denied),
-        ),
-        ("Plan", a.plan.clone(), b.plan.clone()),
+        ("Git base", before.base.clone(), after_plan.base.clone()),
     ] {
         if old != new {
             lines.push(format!("~ {label}   {old} → {new}"));
         }
     }
+    let routes = |plan: &Plan| plan.proposal.routes(&plan.denied);
+    items(&mut lines, "Open question", &a.questions, &b.questions);
+    items(&mut lines, "Risk", &a.risks, &b.risks);
+    items(
+        &mut lines,
+        "Closed route",
+        &routes(before),
+        &routes(after_plan),
+    );
+    // The earlier decision is in the earlier revision. The new one is here.
+    if a.plan != b.plan {
+        lines.push(format!("~ Decision   {}", b.plan));
+    }
     if lines.is_empty() {
-        return "No flow changes proposed. Press Esc to refine your request.".into();
+        return "This proposal changes nothing. Press Esc to change your request.".into();
     }
     lines.join("\n")
 }
@@ -116,7 +187,7 @@ struct Preview<'a> {
     full_plan: String,
     view: View,
     index: usize,
-    scroll: u16,
+    scroll: Cell<u16>,
     offline: bool,
 }
 
@@ -124,77 +195,58 @@ impl Preview<'_> {
     fn draw(&self, f: &mut Frame) {
         let (w, h) = (f.area().width, f.area().height);
         if w < 80 || h < 24 {
-            put(
-                f,
-                0,
-                0,
-                w,
-                "Resize to 80 × 24 · Esc back to prompt",
-                highlight(),
-            );
+            let text = "Resize to 80 × 24   ·   Esc back to your request";
+            put(f, 0, 0, w, text, highlight());
             return;
         }
         let r = self.candidate;
-        f.buffer_mut().set_style(Rect::new(0, 0, w, 2), surface());
-        put(
-            f,
-            1,
-            0,
-            w - 2,
-            &format!(
-                "Proposed revision {}  ·  Unsaved  ·  {}",
-                r.revision,
-                if self.offline {
-                    "Offline example · no AI"
-                } else {
-                    "Review before saving"
-                }
-            ),
-            secondary(),
-        );
-        put(
-            f,
-            1,
-            1,
-            w - 2,
-            "g Architecture    o Order    d Changes    p Full plan    ↑/↓ select agent",
-            accent(),
-        );
-        let mut y = 3;
+        let x = if w >= 100 { 2 } else { 1 };
+        let width = w - 2 * x;
+        let tabs = [
+            ("Map", self.view == View::Map),
+            ("Order", self.view == View::Order),
+            ("Changes", self.view == View::Diff),
+            ("Plan", self.view == View::Plan),
+        ];
+        let long = format!(" · revision {} · not saved", r.revision);
+        let short = format!(" · revision {}", r.revision);
+        heading(f, x, &r.plan.feature, [&long, &short], &tabs);
+        let who = if self.offline {
+            "The offline example"
+        } else {
+            "The architect"
+        };
+        let headline = format!("{who} proposes revision {}. It is not saved.", r.revision);
+        put(f, x, 2, width, &headline, highlight());
+        let rule = "Enter saves it. A saved revision needs your approval before a step starts.";
+        put(f, x, 3, width, rule, dim());
+        let mut y = 5;
         let mut text = &self.changes;
         if matches!(self.view, View::Map | View::Order) {
-            let map_h = (h - 12).min(19);
+            let map_h = (h - 13).min(19);
             graph::draw(
                 f,
                 r,
                 &r.plan.proposal.jobs[self.index].id,
                 self.view == View::Order,
                 false,
-                Rect::new(1, y, w - 2, map_h),
+                Rect::new(x, y, width, map_h),
             );
             y += map_h + 1;
         } else if self.view == View::Plan {
             text = &self.full_plan;
         }
-        panel(f, Rect::new(1, y, w - 2, h - y - 3), text, self.scroll);
-        f.buffer_mut()
-            .set_style(Rect::new(0, h - 2, w, 2), surface());
-        put(
-            f,
-            1,
-            h - 2,
-            w - 2,
-            "Enter save revision    Esc edit request    J/K scroll    Tab switch view",
-            highlight(),
-        );
-        put(
-            f,
-            1,
-            h - 1,
-            w - 2,
-            "Saving requires fresh approval before execution.    Ctrl+P commands",
-            dim(),
-        );
+        panel(f, Rect::new(x, y, width, h - y - 2), text, &self.scroll);
+        let key = |key: &str, label: &str| (key.to_string(), label.to_string());
+        let keys = vec![
+            key("Enter", "save"),
+            key("Esc", "change your request"),
+            key("↑/↓", "step"),
+            key("J/K", "scroll"),
+            key("Ctrl+P", "commands"),
+            key("Tab", "next view"),
+        ];
+        hints(f, x, h - 1, width, keys);
     }
 }
 
@@ -214,7 +266,7 @@ pub(super) fn review(
             .iter()
             .position(|j| prior.plan.job(&j.id).ok() != Some(j))
             .unwrap_or(0),
-        scroll: 0,
+        scroll: Cell::new(0),
         offline,
     };
     loop {
@@ -238,10 +290,10 @@ pub(super) fn review(
             KeyCode::Down => preview.index = (preview.index + 1) % jobs.len(),
             KeyCode::Up => preview.index = (preview.index + jobs.len() - 1) % jobs.len(),
             KeyCode::Char('J') | KeyCode::PageDown => {
-                preview.scroll = preview.scroll.saturating_add(3)
+                preview.scroll.set(preview.scroll.get().saturating_add(3))
             }
             KeyCode::Char('K') | KeyCode::PageUp => {
-                preview.scroll = preview.scroll.saturating_sub(3)
+                preview.scroll.set(preview.scroll.get().saturating_sub(3))
             }
             key => {
                 preview.view = match key {
@@ -257,7 +309,7 @@ pub(super) fn review(
                     },
                     _ => continue,
                 };
-                preview.scroll = 0;
+                preview.scroll.set(0);
             }
         }
     }

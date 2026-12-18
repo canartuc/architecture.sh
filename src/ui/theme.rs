@@ -487,6 +487,19 @@ mod tests {
                 let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
                 let mut app = App::new(crate::demo::sample().unwrap(), None, None);
                 app.sel = 2;
+                // The board: the card of the selected step has a heavy border.
+                terminal
+                    .draw(|f| {
+                        dashboard(f, &app);
+                        palette.apply(f);
+                    })
+                    .unwrap();
+                let board = &terminal.backend().buffer().content;
+                let heavy = |cell: &&ratatui::buffer::Cell| cell.symbol() == "┏";
+                assert!(board.iter().filter(heavy).all(|c| c.fg == palette.0[4]));
+                assert_eq!(board.iter().filter(heavy).count(), 1);
+                assert!(board.iter().all(|cell| palette.0[2..].contains(&cell.fg)));
+                app.view = View::Map;
                 terminal
                     .draw(|f| {
                         dashboard(f, &app);

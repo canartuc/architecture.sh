@@ -2,8 +2,8 @@
 # architecture.sh · per-user Apple Silicon installer
 set -eu
 umask 022
-version=0.3.0
-sha256=b683f67a895cee572953efe0c3e8689fb375acf6483a47c70d18fe82909abe83
+version=0.4.0
+sha256=d071f94ed9e12b043962ed66f3bdb59262e4fd356e577f9c137cda172f7859bf
 prefix=${ARCHSH_PREFIX:-${HOME:+$HOME/.local}}
 archive=
 mode=install

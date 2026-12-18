@@ -41,7 +41,7 @@ def start(project=None, key=""):
     )
     os.close(slave)
     data = read(fd, frame_end)
-    assert b"detach" in data
+    assert b"all keys" in data
     return fd, p, (time.perf_counter() - t) * 1000
 
 
@@ -158,7 +158,7 @@ def busy():
         # A terminal repaint can skip unchanged digits. Read the fixture's
         # challenge from the complete review before measuring the repaint.
         review = project.run("review", key)
-        code = re.search(r"^Digest ([0-9a-f]{8})[0-9a-f]{56}$", review, re.MULTILINE)
+        code = re.search(r"^Code ([0-9a-f]{8})[0-9a-f]{56}$", review, re.MULTILINE)
         assert code
         fd, p, _ = start(project, key)
         try:

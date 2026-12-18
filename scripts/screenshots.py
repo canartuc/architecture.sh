@@ -236,17 +236,19 @@ def tour(home):
     """The views of one demo, in the order the README shows them."""
     demo = Demo("tokyo-night", home)
     try:
-        yield "map", "archsh demo --question", demo.frame("write asks", "ARCHITECT")
+        yield "board", "archsh demo --question", demo.frame("Step 2 asks", "Needs you")
+        demo.press("g")
+        yield "map", "g · map", demo.frame("Each box is a part", "Step 2 of 6")
         demo.press("o")
-        yield "order", "o · execution order", demo.frame("Prerequisite → dependent")
+        yield "order", "o · order", demo.frame("An arrow goes from a step")
         demo.press("M")
-        yield "messages", "M · messages", demo.frame("Messages · 3")
-        demo.press("g", "C-p", "Enter")
+        yield "messages", "M · messages", demo.frame("3 messages")
+        demo.press("Escape", "C-p", "Enter")
         yield "palette", "Ctrl+P · commands", demo.frame("Command palette", "Theme ·")
         demo.press("Escape", "r", "a")
-        yield "approval", "a · approval", demo.frame("APPROVAL", "Mandatory review")
+        yield "approval", "a · approval", demo.frame("Approve revision", "# Review of revision 1")
         demo.press("Escape", "R", "Enter")
-        yield "revision", "R · revise", demo.frame("Proposed revision 2")
+        yield "revision", "R · change the plan", demo.frame("proposes revision 2")
     finally:
         demo.close()
     demo = Demo("tokyo-night", home, "--options")
@@ -269,7 +271,7 @@ def main():
         for slug in ("catppuccin", "dracula", "nord", "gruvbox", "solarized", "github-light"):
             demo = Demo(slug, scratch)
             try:
-                gallery.append(window(demo.frame("write asks", "ARCHITECT"), themes[slug]))
+                gallery.append(window(demo.frame("Step 2 asks", "Needs you"), themes[slug]))
             finally:
                 demo.close()
         save(work, "themes", page("".join(gallery), columns=2, zoom=0.5))

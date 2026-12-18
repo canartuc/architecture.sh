@@ -2,6 +2,7 @@ mod board;
 mod draw;
 pub(crate) mod font;
 mod graph;
+mod lanes;
 mod palette;
 mod revision;
 pub(crate) mod theme;
@@ -22,12 +23,13 @@ use ratatui::{
     widgets::{Block, BorderType, Paragraph, Wrap},
 };
 use std::{
+    cell::Cell,
     collections::{BTreeMap, BTreeSet},
     fs,
     io::{self, IsTerminal},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use theme::{Choice, Screen};
 use unicode_width::UnicodeWidthStr;
@@ -208,6 +210,7 @@ fn edit(text: &str, suffix: &str) -> Result<String> {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum View {
+    Board,
     Map,
     Order,
     Plan,
@@ -244,7 +247,8 @@ struct App {
     sel: usize,
     view: View,
     input: Input,
-    scroll: u16,
+    /// How far the text of a view is scrolled. The drawing keeps it in range.
+    scroll: Cell<u16>,
     focus: usize,
     entry: String,
     after: usize,
@@ -265,6 +269,13 @@ struct App {
     beat: bool,
     /// The CLIs whose models were read in this session.
     asked: BTreeSet<Cli>,
+    /// How far the cards of the board are scrolled. The drawing keeps it in
+    /// range, because only the drawing knows the size of the cards.
+    cards: Cell<u16>,
+    /// The selected step must come into view at the next drawing.
+    follow: Cell<bool>,
+    /// The first digit of a step number, and when it was typed.
+    typed: Option<(usize, Instant)>,
 }
 impl App {
     fn new(run: Run, root: Option<PathBuf>, db: Option<Store>) -> Self {
@@ -273,9 +284,9 @@ impl App {
             root,
             db,
             sel: 0,
-            view: View::Map,
+            view: View::Board,
             input: Input::Browse,
-            scroll: 0,
+            scroll: Cell::new(0),
             focus: 0,
             entry: String::new(),
             after: 0,
@@ -294,6 +305,9 @@ impl App {
             expected: String::new(),
             beat: false,
             asked: BTreeSet::new(),
+            cards: Cell::new(0),
+            follow: Cell::new(false),
+            typed: None,
         }
     }
     fn demo(&self) -> bool {
@@ -323,37 +337,6 @@ impl App {
     fn job(&self) -> Option<&Job> {
         self.run.plan.job(self.key()).ok()
     }
-    fn title(&self) -> String {
-        let name = if let Some(j) = self.job() {
-            format!(
-                "{} / {}  ·  {}",
-                self.run.plan.part(&j.part).unwrap().name,
-                j.role,
-                j.id
-            )
-        } else {
-            "Architect".into()
-        };
-        let task = &self.run.tasks[self.key()];
-        let mode = if self.demo() {
-            "offline"
-        } else if self.archived {
-            "archive"
-        } else if task.status == Status::Running {
-            "running"
-        } else if self.run.phase != Phase::Running
-            || (task.status == Status::Passed && self.key() != LEAD)
-        {
-            "inactive"
-        } else {
-            "queue"
-        };
-        format!(
-            "{}  ·  {name}  ·  {mode}  ·  turn {}",
-            self.settings().cli,
-            task.turns
-        )
-    }
     fn planning_questions(&self) -> bool {
         !self.archived
             && self.run.phase == Phase::Review
@@ -371,11 +354,11 @@ impl App {
     }
     fn begin_revision(&mut self, answer: bool) -> Result<()> {
         if self.demo() && self.run.phase == Phase::Running {
-            bail!("Demo running · r resets to review, then R previews a flow change");
+            bail!("The demo runs. Press r to reset it. Then R shows a change of the plan.");
         }
         ensure!(
             self.run.phase != Phase::Running,
-            "Pause first · z pauses dispatch"
+            "Pause the run with z before you change the plan."
         );
         if answer {
             let focus = if self.view == View::Questions {
@@ -462,8 +445,8 @@ impl App {
             .iter()
             .position(|j| j.id == key)
             .map_or(0, |i| i + 1);
-        self.note = format!("Revision {} · approval required", self.run.revision);
-        self.switch(View::Map);
+        self.note = format!("Revision {} needs your approval.", self.run.revision);
+        self.switch(View::Board);
         Ok(())
     }
     fn questions(&self) -> Vec<&Message> {
@@ -480,13 +463,13 @@ impl App {
         if self.archived || self.run.phase != Phase::Running {
             return None;
         }
-        let index = if self.view == View::Questions {
-            self.focus
-        } else {
-            0
-        };
         let open = self.questions();
-        open.get(index).or_else(|| open.last()).copied()
+        if self.view == View::Questions {
+            return open.get(self.focus).or_else(|| open.last()).copied();
+        }
+        // The question of the selected step comes before the others.
+        let own = open.iter().find(|q| q.from == self.key());
+        own.or_else(|| open.first()).copied()
     }
     fn begin_answer(&mut self, mid: u64) {
         self.entry = self
@@ -495,7 +478,7 @@ impl App {
             .cloned()
             .unwrap_or_default();
         self.after = 0;
-        self.scroll = 0;
+        self.scroll.set(0);
         self.input = Input::Answer(mid);
     }
     fn messages(&self) -> Vec<&Message> {
@@ -519,22 +502,55 @@ impl App {
     }
     fn switch(&mut self, v: View) {
         self.view = v;
-        self.scroll = 0;
+        self.scroll.set(0);
         self.focus = 0;
         self.input = Input::Browse;
         self.entry.clear();
         self.after = 0;
         self.history_offset = 0;
     }
+    /// The step number of the selection, or 0 for the architect.
+    fn place(&self) -> usize {
+        let order = self.run.plan.proposal.sequence();
+        let at = order.iter().position(|i| i + 1 == self.sel);
+        at.map_or(0, |n| n + 1)
+    }
+    /// Select a step by its number, or the architect with 0.
+    fn pick(&mut self, number: usize) -> Result<()> {
+        let order = self.run.plan.proposal.sequence();
+        self.sel = match number {
+            0 => 0,
+            n => order.get(n - 1).context("No such step")? + 1,
+        };
+        self.follow.set(true);
+        self.scroll.set(0);
+        Ok(())
+    }
+    /// A digit selects a step. A second digit soon after the first makes a
+    /// number of two digits, if the plan has such a step.
+    fn digit(&mut self, digit: usize, before: Option<(usize, Instant)>) -> Result<()> {
+        let recent = before.filter(|(_, at)| at.elapsed() < Duration::from_millis(900));
+        let steps = self.run.plan.proposal.jobs.len();
+        let two = recent.map(|(first, _)| first * 10 + digit);
+        let two = two.filter(|n| *n <= steps);
+        self.pick(two.unwrap_or(digit))?;
+        if two.is_none() && digit > 0 {
+            self.typed = Some((digit, Instant::now()));
+        }
+        Ok(())
+    }
     fn select(&mut self, by: isize) {
-        // Skills and the patch belong to the assignment that was selected.
+        // Skills and the patch belong to the step that was selected.
         if matches!(self.view, View::Skills | View::Diff) {
-            self.view = View::Map;
+            self.view = View::Board;
             self.focus = 0;
         }
         let max = self.run.plan.proposal.jobs.len() + 1;
-        self.sel = (self.sel as isize + by).rem_euclid(max as isize) as usize;
-        self.scroll = 0;
+        let next = (self.place() as isize + by).rem_euclid(max as isize) as usize;
+        let order = self.run.plan.proposal.sequence();
+        self.sel = next.checked_sub(1).map_or(0, |n| order[n] + 1);
+        self.follow.set(true);
+        self.scroll.set(0);
     }
     fn refresh(&mut self) -> Result<()> {
         if let Some(db) = &self.db
@@ -543,10 +559,19 @@ impl App {
             let next = db.load(&self.run.id, None)?;
             if next.revision != self.run.revision {
                 self.sel = 0;
-                self.switch(View::Map);
-                self.note = "A newer revision is available".into();
+                self.switch(View::Board);
+                self.note = "The plan has a newer revision. The screen shows it now.".into();
+            }
+            // A note about a run that goes on is old when the run stops.
+            let stopped = self.run.phase == Phase::Running || self.note == STARTED;
+            if next.phase != Phase::Running && stopped {
+                self.note.clear();
             }
             self.run = next;
+            // A question for the human says more than the note of the start.
+            if self.note == STARTED && !self.questions().is_empty() {
+                self.note.clear();
+            }
         }
         Ok(())
     }
@@ -569,7 +594,10 @@ impl App {
         Ok(true)
     }
     fn replace(&mut self, mut plan: Plan) -> Result<()> {
-        ensure!(self.run.phase != Phase::Running, "Pause before revising");
+        ensure!(
+            self.run.phase != Phase::Running,
+            "Pause the run with z before you change the plan."
+        );
         plan.sync();
         plan.validate()?;
         // A new revision archives this one, its approval and its progress.
@@ -577,7 +605,7 @@ impl App {
         if matches!(self.run.phase, Phase::Review | Phase::Paused)
             && serde_json::to_value(&plan)? == serde_json::to_value(&self.run.plan)?
         {
-            self.note = "No changes · revision kept".into();
+            self.note = "Nothing changed. The revision stays.".into();
             return Ok(());
         }
         if let Some(db) = &mut self.db {
@@ -588,7 +616,7 @@ impl App {
             self.run = Run::new(self.run.id.clone(), self.run.revision + 1, plan)?;
         }
         self.sel = self.sel.min(self.run.plan.proposal.jobs.len());
-        self.note = format!("Revision {} · approval required", self.run.revision);
+        self.note = format!("Revision {} needs your approval.", self.run.revision);
         Ok(())
     }
     /// Reopen text that failed to parse or validate, so one typo does not
@@ -612,7 +640,7 @@ impl App {
             std::thread::spawn(move || {
                 let _ = child.wait();
             });
-            self.note = "Started local runner · q detaches".into();
+            self.note = STARTED.into();
         }
         Ok(())
     }
@@ -630,11 +658,14 @@ impl App {
             self.future.clear();
             self.run.approve(&self.expected)?;
         }
-        self.switch(View::Map);
+        self.switch(View::Board);
         Ok(())
     }
     fn step(&mut self) -> Result<()> {
-        ensure!(self.demo(), "Real work advances on provider events");
+        ensure!(
+            self.demo(),
+            "Space is a key of the demo. A real run goes on by itself."
+        );
         let before = self.run.clone();
         crate::demo::step(&mut self.run)?;
         self.past.push(before);
@@ -642,7 +673,10 @@ impl App {
         Ok(())
     }
     fn toggle(&mut self, c: char) -> Result<()> {
-        ensure!(self.run.phase == Phase::Review, "Replan before editing");
+        ensure!(
+            self.run.phase == Phase::Review,
+            "An approved plan is fixed. Press R to change the plan first."
+        );
         let mut p = self.run.plan.clone();
         let cli = if c == 'c' {
             self.settings().cli.other()
@@ -673,13 +707,19 @@ impl App {
     }
     fn edit_skill(&mut self, key: char) -> Result<()> {
         let mut p = self.run.plan.clone();
-        let part = &self.job().context("Select a part first")?.part;
+        let part = &self
+            .job()
+            .context("Select a step first. The architect has no skills.")?
+            .part;
         let skills = p.skills.get_mut(part).unwrap();
         let mut focus = self.focus;
         match key {
             ' ' => skills[self.focus].enabled = !skills[self.focus].enabled,
             'd' => {
-                ensure!(self.focus >= 2, "Use Space to disable a standard skill");
+                ensure!(
+                    self.focus >= 2,
+                    "A standard skill stays in the list. Space turns it off."
+                );
                 skills.remove(self.focus);
                 focus -= 1;
             }
@@ -733,9 +773,9 @@ impl App {
                     db.change(&self.run.id, self.run.revision, |s| {
                         s.human(&key, body.clone(), 0)
                     })?;
-                    self.note = "Queued for next safe turn · M shows delivery".into();
+                    self.note = "The message waits for the next turn. M shows the delivery.".into();
                 } else {
-                    self.note = "Offline prompt recorded".into();
+                    self.note = "The demo kept your message. No model is called.".into();
                 }
                 let c = self.conversations.entry(self.session()).or_default();
                 c.history.push(body);
@@ -766,17 +806,18 @@ impl App {
                     self.run.human(&sender, body, q)?;
                 }
                 self.replies.remove(&(self.run.revision, q));
-                self.switch(View::Map);
+                self.switch(View::Board);
+                let who = lanes::name(&lanes::steps(self), &sender);
                 self.note = if self.demo() {
-                    format!("Answer recorded for {sender} · Space to continue the demo")
+                    format!("Your answer went to {who}. Press Space for the next demo step.")
                 } else {
-                    format!("Answer recorded for {sender} · M to track delivery")
+                    format!("Your answer went to {who}. M shows the delivery.")
                 };
             }
             Input::Filter => {
                 self.filter = body;
                 self.focus = 0;
-                self.scroll = 0;
+                self.scroll.set(0);
             }
             Input::Skill => self.edit_skill('+')?,
             Input::Revision | Input::PlanAnswer => bail!("Preview your changes before saving"),
@@ -816,6 +857,7 @@ impl App {
                 .map(|v| format!("You › {v}"))
                 .collect();
         }
+        let steps = lanes::steps(self);
         self.run
             .messages
             .iter()
@@ -824,7 +866,7 @@ impl App {
                     || (m.from == self.key() && m.request.to == HUMAN)
             })
             .map(|m| {
-                let who = if m.from == HUMAN { "You" } else { &m.from };
+                let who = capital(&lanes::name(&steps, &m.from));
                 let status = if m.held {
                     "held"
                 } else if m.delivered {
@@ -851,7 +893,7 @@ impl App {
                         .insert(self.revision_key(), self.entry.clone());
                 }
                 if self.input == Input::Approval {
-                    self.switch(View::Map);
+                    self.switch(View::Board);
                 }
                 self.input = Input::Browse;
                 self.entry.clear();
@@ -914,11 +956,16 @@ impl App {
         Ok(())
     }
     fn page(&mut self, down: bool) {
-        self.scroll = if down {
-            self.scroll.saturating_add(3)
-        } else {
-            self.scroll.saturating_sub(3)
+        let step = |at: u16| match down {
+            true => at.saturating_add(3),
+            false => at.saturating_sub(3),
         };
+        // On the board only the cards scroll.
+        if self.view == View::Board && self.input == Input::Browse {
+            self.cards.set(step(self.cards.get()));
+        } else {
+            self.scroll.set(step(self.scroll.get()));
+        }
     }
     fn history(&mut self, forward: bool) -> Result<()> {
         if let Some(db) = &self.db {
@@ -943,7 +990,7 @@ impl App {
                 .iter()
                 .position(|j| j.id == key)
                 .map_or(0, |i| i + 1);
-            self.switch(View::Map);
+            self.switch(View::Board);
             return Ok(());
         }
         let (from, to) = if forward {
@@ -956,11 +1003,11 @@ impl App {
         } else if forward && self.run.phase == Phase::Running {
             self.step()?;
         }
-        self.switch(View::Map);
+        self.switch(View::Board);
         Ok(())
     }
     fn change_view(&mut self, v: View) {
-        self.switch(if self.view == v { View::Map } else { v });
+        self.switch(if self.view == v { View::Board } else { v });
     }
     fn handle(&mut self, k: KeyEvent, term: &mut Screen) -> Result<bool> {
         use KeyCode::*;
@@ -968,6 +1015,7 @@ impl App {
             return Ok(true);
         };
         self.note.clear();
+        let typed = self.typed.take();
         if matches!(self.input, Input::Revision | Input::PlanAnswer) && k.code == Enter {
             self.propose(term)?;
             return Ok(true);
@@ -1013,12 +1061,13 @@ impl App {
                                 | 't'
                         )
                 ) && !(self.view == View::Skills && k.code == Char('d')),
-            "Read-only history · → next revision"
+            "History is read only. Press → for the next revision."
         );
         match k.code {
             Char('q') => return Ok(false),
             Char('C') => term.pick(None, |f| dashboard(f, self))?,
-            Esc | Char('g') => self.switch(View::Map),
+            Esc => self.switch(View::Board),
+            Char('g') => self.switch(View::Map),
             Char('!') => self.change_view(View::Questions),
             Char('M') => self.change_view(View::Messages),
             Char('p') => self.change_view(View::Plan),
@@ -1043,7 +1092,7 @@ impl App {
                     .context("Select a message")?;
                 let (mid, held) = (m.id, m.held);
                 hold(
-                    self.db.as_mut().context("Live messages only")?,
+                    self.db.as_mut().context("The demo holds no delivery.")?,
                     &self.run,
                     mid,
                     !held,
@@ -1055,30 +1104,12 @@ impl App {
             }
             Char('/') => self.load_prompt(),
             Char(c @ '0'..='9') => {
-                let n = c.to_digit(10).unwrap() as usize;
-                self.sel = if n == 0 {
-                    0
-                } else {
-                    let p = self
-                        .run
-                        .plan
-                        .proposal
-                        .parts
-                        .get(n - 1)
-                        .context("No such part")?;
-                    self.run
-                        .plan
-                        .proposal
-                        .jobs
-                        .iter()
-                        .position(|j| j.part == p.id)
-                        .unwrap()
-                        + 1
-                };
-                if self.view != View::Order {
-                    self.switch(View::Map);
+                self.digit(c.to_digit(10).unwrap() as usize, typed)?;
+                if !matches!(self.view, View::Board | View::Map | View::Order) {
+                    self.switch(View::Board);
                 }
             }
+            Up | Down if self.view == View::Board => self.page(k.code == Down),
             Up | Down | Char('j' | 'k') => {
                 let delta = if matches!(k.code, Up | Char('k')) {
                     -1
@@ -1099,7 +1130,7 @@ impl App {
                 };
                 if len > 0 {
                     self.focus = (self.focus as isize + delta).rem_euclid(len as isize) as usize;
-                    self.scroll = 0;
+                    self.scroll.set(0);
                 }
             }
             Char('s') => {
@@ -1111,7 +1142,7 @@ impl App {
             Char(c @ ('+' | 'd' | ' ')) if self.view == View::Skills => {
                 ensure!(
                     self.run.phase == Phase::Review,
-                    "Replan before editing skills"
+                    "The skills of an approved plan are fixed. Press R to change the plan first."
                 );
                 if c == '+' {
                     self.input = Input::Skill;
@@ -1122,16 +1153,19 @@ impl App {
             Char(c @ ('m' | 'e' | 'c')) => self.toggle(c)?,
             Char('a') if self.planning_questions() => {
                 self.switch(View::Questions);
-                self.note = "Answer the planning questions first · Enter to respond".into();
+                self.note = "Answer the questions of the architect first. Press Enter.".into();
             }
             Char('a') => {
-                ensure!(self.run.phase == Phase::Review, "Not awaiting approval");
+                ensure!(
+                    self.run.phase == Phase::Review,
+                    "This plan does not wait for an approval."
+                );
                 self.expected = self.run.digest();
                 self.switch(View::Approval);
                 self.input = Input::Approval;
             }
             Enter if self.run.phase == Phase::Paused && !self.questions().is_empty() => {
-                bail!("Run paused · press w to continue before answering")
+                bail!("The run is paused. Press w to continue, then answer.")
             }
             Enter if self.planning_questions() => self.begin_revision(true)?,
             Enter if self.view == View::Messages => {
@@ -1143,10 +1177,10 @@ impl App {
                 let question = self
                     .run
                     .question(mid)
-                    .context("Select an unanswered blocking question")?;
+                    .context("Select a question that waits for an answer.")?;
                 ensure!(
                     !self.demo() || question.request.to == HUMAN,
-                    "Use Space for the simulated peer reply"
+                    "Press Space for the peer reply of the demo."
                 );
                 self.begin_answer(mid);
             }
@@ -1164,13 +1198,15 @@ impl App {
             Char('R') => self.begin_revision(false)?,
             Char('E' | 'T' | 'D' | 'P') => {
                 let mut p = self.run.plan.clone();
-                ensure!(self.run.phase != Phase::Running, "Pause before editing");
+                ensure!(
+                    self.run.phase != Phase::Running,
+                    "Pause the run with z before you edit the plan."
+                );
                 match k.code {
                     Char('E') => {
-                        let root = self
-                            .root
-                            .clone()
-                            .context("Use a live plan for structural JSON edits")?;
+                        let root = self.root.clone().context(
+                            "The demo has no plan file to edit. Open a project for that.",
+                        )?;
                         let text = serde_json::to_string_pretty(&p)?;
                         p = serde_json::from_str(&self.edit_kept(term, 'E', &text, ".json")?)?;
                         p.original = self.run.plan.original.clone();
@@ -1185,7 +1221,7 @@ impl App {
                         p.template = fs::read_to_string(
                             self.root
                                 .as_ref()
-                                .context("Project only")?
+                                .context("The demo has no project template.")?
                                 .join(".architecture/plan.md"),
                         )?
                     }
@@ -1224,19 +1260,21 @@ impl App {
                 } else if cmd == "decline" && self.run.phase == Phase::Review {
                     self.run.phase = Phase::Declined;
                 } else {
-                    bail!("Demo: use r to reset");
+                    bail!("Press r to reset the demo.");
                 }
             }
             Char('w') => {
-                resume(self.db.as_mut().context("Use Space in demo")?, &self.run)?;
+                let demo = "Press Space for the next demo step.";
+                resume(self.db.as_mut().context(demo)?, &self.run)?;
                 self.refresh()?;
                 self.start()?;
             }
             Char('t') => self.handoff(term)?,
             Tab => self.switch(match self.view {
-                View::Map => View::Order,
-                View::Order => View::Plan,
-                _ => View::Map,
+                View::Board => View::Map,
+                View::Map => View::Plan,
+                View::Plan => View::Messages,
+                _ => View::Board,
             }),
             _ => {}
         }
@@ -1246,9 +1284,12 @@ impl App {
         let task = &self.run.tasks[self.key()];
         ensure!(
             task.status != Status::Running && !task.session.is_empty() && id(&task.session),
-            "Structured turn unavailable for attachment. Inspect l and wait for a session ID."
+            "This agent has no session to open yet. A session starts with a turn."
         );
-        let db = self.db.as_ref().context("Simulation only")?;
+        let db = self
+            .db
+            .as_ref()
+            .context("The demo has no session to open.")?;
         let _lock = db.lock(&self.run.id)?;
         let cli = self.settings().cli;
         let dir = git::Repo::path(&db.dir, &self.run).worktree(self.key());
@@ -1322,7 +1363,7 @@ fn run(term: &mut Screen, mut app: App) -> Result<()> {
             }
             Event::Paste(text) => {
                 if app.input == Input::Approval {
-                    app.note = "Paste rejected · confirm locally".into();
+                    app.note = "A paste cannot approve. Type the eight characters.".into();
                     app.entry.clear();
                     app.after = 0;
                 } else if app.input != Input::Browse {
@@ -1330,7 +1371,7 @@ fn run(term: &mut Screen, mut app: App) -> Result<()> {
                     if app.entry.len() + text.len() <= 4096 {
                         app.entry.insert_str(app.cursor(), &text);
                     } else {
-                        app.note = "Paste too long · this field holds 4096 bytes".into();
+                        app.note = "Paste too long. This field holds 4096 bytes.".into();
                     }
                 }
             }
@@ -1350,54 +1391,74 @@ pub fn demo(question: bool, choice: Appearance) -> Result<()> {
     }
     screen(choice, |term| run(term, app))
 }
-fn home_page(term: &mut Screen, db: &Store) -> Result<Option<(String, u32)>> {
-    let list = db.list()?;
+/// The list of the requests of a project. Returns the ID of the request to
+/// open, which is empty for a new request.
+fn home_page(term: &mut Screen, db: &Store, root: &Path) -> Result<Option<String>> {
+    // The store lists each revision. A request is one row with its newest
+    // revision, and the dashboard steps through the earlier ones.
+    let mut list: Vec<(String, u32, String)> = vec![];
+    for (id, rev, name) in db.list()? {
+        match list.iter_mut().find(|row| row.0 == id) {
+            Some(row) => row.1 = row.1.max(rev),
+            None => list.push((id, rev, name)),
+        }
+    }
+    let folder = root.file_name().unwrap_or_default().to_string_lossy();
+    let folder = format!(" · {folder}");
     let mut sel = 0;
     loop {
         let draw_home = |f: &mut Frame| {
-            let a = f.area();
-            let w = a.width.saturating_sub(4);
-            put(
-                f,
-                2,
-                1,
-                w,
-                "architecture.sh   /   Project history",
-                accent(),
-            );
-            put(
-                f,
-                2,
-                3,
-                w,
-                "n New feature    Enter Open    d Demo    Ctrl+P commands    q Quit",
-                bold(),
-            );
-            if list.is_empty() {
-                put(
-                    f,
-                    2,
-                    5,
-                    w,
-                    "No previous plans here. Press n to describe a feature.",
-                    dim(),
-                );
+            let (headline, subline) = if list.is_empty() {
+                (
+                    "This project has no request yet. Press n to describe a change.",
+                    "The architect then proposes three architectures for it.",
+                )
+            } else {
+                (
+                    "Describe a change, or open an earlier request.",
+                    "A request keeps its options, its plan, its messages and its results.",
+                )
+            };
+            let body = Sheet {
+                name: "architecture.sh",
+                ends: [&folder, ""],
+                tabs: &[],
+                headline,
+                aside: "",
+                subline,
+                note: "",
+                entry: None,
+                keys: &[
+                    ("n", "new feature"),
+                    ("Enter", "open"),
+                    ("↑/↓", "select"),
+                    ("d", "demo"),
+                    ("Ctrl+P", "commands"),
+                    ("q", "quit"),
+                ],
             }
-            let count = a.height.saturating_sub(7) as usize;
+            .draw(f);
+            let count = body.height as usize;
             let skip = (sel + 1usize).saturating_sub(count);
+            // Revision 0 marks options that wait for a choice.
+            let state = |rev: u32| match rev {
+                0 => "3 options · choose one".to_string(),
+                _ => format!("revision {rev}"),
+            };
+            let states = list.iter().map(|row| state(row.1).width());
+            let wide = states.max().unwrap_or(0) as u16;
             for (i, (id, rev, name)) in list.iter().enumerate().skip(skip).take(count) {
-                put(
-                    f,
-                    2,
-                    5 + (i - skip) as u16,
-                    w,
-                    // Revision 0 marks options that wait for a choice.
-                    &match rev {
-                        0 => format!("{id}  options   {name}"),
-                        _ => format!("{id}  r{rev}   {name}"),
-                    },
-                    if i == sel { highlight() } else { normal() },
-                );
+                let y = body.y + (i - skip) as u16;
+                let on = i == sel;
+                let state = state(*rev);
+                let key = format!("ID {id}");
+                let room = body.width.saturating_sub(key.width() as u16 + wide + 4);
+                let mark = if on { "› " } else { "  " };
+                let style = if on { highlight() } else { normal() };
+                let name = lanes::fit(&format!("{mark}{}", clean(name)), room.into());
+                put(f, body.x, y, room, &name, style);
+                put(f, body.x + room + 2, y, 24, &state, style);
+                put(f, body.right() - key.width() as u16, y, 40, &key, dim());
             }
         };
         term.draw(draw_home)?;
@@ -1409,16 +1470,12 @@ fn home_page(term: &mut Screen, db: &Store) -> Result<Option<(String, u32)>> {
                 return Ok(None);
             }
             match k.code {
-                KeyCode::Char('n') => return Ok(Some((String::new(), 0))),
+                KeyCode::Char('n') => return Ok(Some(String::new())),
                 KeyCode::Char('C') => term.pick(None, draw_home)?,
                 KeyCode::Char('d') => run(term, App::new(crate::demo::sample()?, None, None))?,
                 KeyCode::Char('q') | KeyCode::Esc => return Ok(None),
                 KeyCode::Enter => {
-                    return Ok(Some(
-                        list.get(sel)
-                            .map(|v| (v.0.clone(), v.1))
-                            .unwrap_or_default(),
-                    ));
+                    return Ok(Some(list.get(sel).map(|v| v.0.clone()).unwrap_or_default()));
                 }
                 KeyCode::Down | KeyCode::Char('j') if sel + 1 < list.len() => sel += 1,
                 KeyCode::Up | KeyCode::Char('k') => sel = sel.saturating_sub(1),
@@ -1427,16 +1484,33 @@ fn home_page(term: &mut Screen, db: &Store) -> Result<Option<(String, u32)>> {
         }
     }
 }
+/// What the dashboard says after it started the runner of a run.
+const STARTED: &str = "The run started. It goes on when you leave with q.";
+/// What a screen says after Esc stopped a request.
+const CANCELLED: &str = "You cancelled the request.";
 /// Wait for a request to an architect. Esc stops the CLI turn.
 fn await_turn<T>(
     term: &mut Screen,
     label: &str,
     task: std::thread::JoinHandle<Result<T>>,
 ) -> Result<T> {
-    term.draw(|f| {
-        put(f, 2, 2, f.area().width.saturating_sub(4), label, accent());
-    })?;
+    let began = std::time::Instant::now();
     while !task.is_finished() {
+        let time = format!("{} s · Esc cancels the request.", began.elapsed().as_secs());
+        term.draw(|f| {
+            Sheet {
+                name: "architecture.sh",
+                ends: [" · a request to the architect", ""],
+                tabs: &[],
+                headline: label,
+                aside: "",
+                subline: &time,
+                note: "",
+                entry: None,
+                keys: &[("Esc", "cancel")],
+            }
+            .draw(f);
+        })?;
         if event::poll(Duration::from_millis(120))?
             && let Event::Key(key) = next_event()?
             && (exit(key) || key.code == KeyCode::Esc)
@@ -1447,7 +1521,7 @@ fn await_turn<T>(
     }
     let result = process::joined(task.join(), "Planner");
     if process::STOP.swap(false, std::sync::atomic::Ordering::Relaxed) {
-        bail!("cancelled");
+        bail!(CANCELLED);
     }
     result
 }
@@ -1487,70 +1561,104 @@ fn wizard(
     } else {
         None
     };
-    let mut scroll = 0u16;
+    let scroll = Cell::new(0u16);
     let mut note = String::new();
     loop {
         let draw_wizard = |f: &mut Frame| {
-            let a = f.area();
-            let w = a.width.saturating_sub(4);
-            if a.height < 12 || w < 32 {
-                return;
-            }
-            put(
-                f,
-                2,
-                1,
-                w,
-                if previous.is_some() {
-                    "Revise with AI   /   Preview request"
-                } else {
-                    "architecture.sh   /   New feature"
-                },
-                accent(),
-            );
-            put(
-                f,
-                2,
-                3,
-                w,
-                &format!("Architect   {}", architect.label()),
-                bold(),
-            );
-            put(f, 2, 4, w, "Ctrl+P commands    Esc back", dim());
-            let text = if let Some(v) = &preview {
-                format!(
-                    "Review the exact data for the {}\n{}",
-                    if three {
-                        "request for three architectures"
-                    } else {
-                        "planning request"
-                    },
-                    serde_json::to_string_pretty(v).unwrap()
-                )
-            } else {
-                format!("What should change?\n\n{feature}▏")
+            let who = architect.label();
+            let (name, end) = match previous {
+                Some((prior, _)) => (
+                    prior.plan.feature.as_str(),
+                    format!(" · change of revision {}", prior.revision),
+                ),
+                None => ("architecture.sh", " · new feature".to_string()),
             };
-            panel(f, Rect::new(2, 6, w, a.height - 10), &text, scroll);
-            put(f, 2, a.height - 3, w, &note, highlight());
-            put(
-                f,
-                2,
-                a.height - 2,
-                w,
-                match (preview.is_some(), previous.is_some(), three) {
-                    (false, ..) => "Enter preview committed context    Tab architect    Esc cancel",
-                    (true, true, _) => {
-                        "Y send to selected CLI · uses quota    ↑/↓ scroll    Esc edit"
-                    }
-                    (true, false, true) => {
-                        "Y send · uses quota    o three options first: on    m model    e effort    ↑/↓ scroll    Esc edit"
-                    }
-                    (true, false, false) => {
-                        "Y send · uses quota    o three options first: off    m model    e effort    ↑/↓ scroll    Esc edit"
-                    }
-                },
-                accent(),
-            );
+            let typed = format!("{feature}▏");
+            let (headline, subline, entry) = match (&preview, previous.is_some(), three) {
+                (None, ..) => (
+                    "What should change?",
+                    "Describe one change in plain words. The architect reads the committed files.",
+                    Some(if feature.is_empty() {
+                        ("Your request", "▏Type the change, then press Enter", dim())
+                    } else {
+                        ("Your request", typed.as_str(), bold())
+                    }),
+                ),
+                (Some(_), true, _) => (
+                    "This is the exact request for a change of the plan. Nothing is sent yet.",
+                    "Y sends it. A request uses quota of your provider.",
+                    None,
+                ),
+                (Some(_), false, true) => (
+                    "This is the exact request for three architectures. Nothing is sent yet.",
+                    "Y sends it. A request uses quota of your provider.",
+                    None,
+                ),
+                (Some(_), false, false) => (
+                    "This is the exact request for a plan. Nothing is sent yet.",
+                    "Y sends it. A request uses quota of your provider.",
+                    None,
+                ),
+            };
+            let options = if three {
+                "three options: on"
+            } else {
+                "three options: off"
+            };
+            let keys: &[(&str, &str)] = match (preview.is_some(), previous.is_some()) {
+                (false, _) => &[
+                    ("Enter", "show the request"),
+                    ("Tab", "other architect"),
+                    ("Ctrl+P", "commands"),
+                    ("Esc", "back"),
+                ],
+                (true, true) => &[
+                    ("Y", "send"),
+                    ("m", "model"),
+                    ("e", "effort"),
+                    ("↑/↓", "scroll"),
+                    ("Esc", "back"),
+                ],
+                (true, false) => &[
+                    ("Y", "send"),
+                    ("o", options),
+                    ("m", "model"),
+                    ("e", "effort"),
+                    ("Ctrl+P", "commands"),
+                    ("↑/↓", "scroll"),
+                    ("Esc", "back"),
+                ],
+            };
+            let body = Sheet {
+                name,
+                ends: [&end, ""],
+                tabs: &[],
+                headline,
+                aside: "",
+                subline,
+                note: &note,
+                entry,
+                keys,
+            }
+            .draw(f);
+            // A screen that is too small has no area for the content.
+            let room = body.width.saturating_sub(12);
+            put(f, body.x, body.y, body.width.min(9), "Architect", bold());
+            put(f, body.x + 12, body.y, room, &who, normal());
+            let next = "Tab changes the architect. The next screen sets its model and its effort.";
+            if preview.is_none() {
+                put(f, body.x, body.y + 1, body.width, next, dim());
+            }
+            if let Some(v) = &preview {
+                let text = serde_json::to_string_pretty(v).unwrap();
+                let rows = body.height.saturating_sub(2);
+                panel(
+                    f,
+                    Rect::new(body.x, body.y + 2, body.width, rows),
+                    &text,
+                    &scroll,
+                );
+            }
         };
         term.draw(draw_wizard)?;
         let ev = match next_event()? {
@@ -1570,22 +1678,22 @@ fn wizard(
                 let text = pasted(v);
                 ensure!(
                     feature.len() + text.len() <= 4096,
-                    "Paste too long · a feature holds 4096 bytes"
+                    "Paste too long. A feature holds 4096 bytes."
                 );
                 feature.push_str(&text);
             }
             if let Event::Key(k) = ev {
                 if exit(k) {
-                    bail!("cancelled");
+                    bail!(CANCELLED);
                 }
                 match k.code {
                     KeyCode::Esc if preview.is_some() && previous.is_none() => {
                         preview = None;
-                        scroll = 0;
+                        scroll.set(0);
                     }
-                    KeyCode::Esc => bail!("cancelled"),
-                    KeyCode::Up => scroll = scroll.saturating_sub(3),
-                    KeyCode::Down => scroll = scroll.saturating_add(3),
+                    KeyCode::Esc => bail!(CANCELLED),
+                    KeyCode::Up => scroll.set(scroll.get().saturating_sub(3)),
+                    KeyCode::Down => scroll.set(scroll.get().saturating_add(3)),
                     KeyCode::Char('Y') if preview.is_some() => {
                         let payload = preview.take().unwrap();
                         let name = feature.clone();
@@ -1593,22 +1701,25 @@ fn wizard(
                         let dir = root.to_owned();
                         if three {
                             let task = std::thread::spawn(move || sketch(&name, settings, payload));
-                            let label = "Asking for three architectures in an isolated CLI turn…   Esc cancels";
+                            let label = "The architect works on three architectures.";
                             let draft = await_turn(term, label, task)?;
                             return Ok(Some(Start::Options(Box::new(draft))));
                         }
                         let task =
                             std::thread::spawn(move || planning(&dir, &name, settings, payload));
-                        let label = "Planning in an isolated CLI turn…   Esc cancels";
+                        let label = match previous {
+                            Some(_) => "The architect works on the change of the plan.",
+                            None => "The architect works on the plan.",
+                        };
                         return Ok(Some(Start::Plan(Box::new(await_turn(term, label, task)?))));
                     }
                     KeyCode::Char('o') if preview.is_some() && previous.is_none() => {
                         three = !three;
-                        scroll = 0;
+                        scroll.set(0);
                         preview = Some(payload_for(&feature, three)?);
                     }
                     KeyCode::Enter if preview.is_none() => {
-                        scroll = 0;
+                        scroll.set(0);
                         preview = Some(payload_for(&feature, three)?);
                     }
                     KeyCode::Tab => {
@@ -1637,11 +1748,11 @@ fn wizard(
         })();
         match reply {
             Ok(Some(v)) => return Ok(Some(v)),
-            Err(e) if e.to_string() == "cancelled" => return Ok(None),
+            Err(e) if e.to_string() == CANCELLED => return Ok(None),
             Err(e) if previous.is_some() => return Err(e),
             Err(e) => {
                 note = clean(&format!("{e:#}"));
-                scroll = 0;
+                scroll.set(0);
             }
             _ => {}
         }
@@ -1693,11 +1804,12 @@ fn choose(
                     let base = provider::options_input(&draft.feature, root, &git::head(root)?)?;
                     let input = provider::change_input(base, &draft, &text)?;
                     let task = std::thread::spawn(move || amend(draft, text, input));
-                    let next = await_turn(term, "Asking the architect…   Esc cancels", task)?;
+                    let label = format!("The architect changes option {}.", board.draft.selected);
+                    let next = await_turn(term, &label, task)?;
                     db.save_draft(&next)?;
-                    board.note = format!("{} · not approved", next.report());
+                    board.note = format!("{}. Nothing is approved.", next.report());
                     for note in &next.notes {
-                        board.note += &format!(" · {note}");
+                        board.note += &format!(" {note}.");
                     }
                     board.draft = next;
                     board.entry.clear();
@@ -1708,7 +1820,8 @@ fn choose(
                     let dir = root.to_owned();
                     let id = draft.id.clone();
                     let task = std::thread::spawn(move || settle(&dir, &draft));
-                    let plan = await_turn(term, "Planning the chosen option…   Esc cancels", task)?;
+                    let label = format!("The architect plans option {}.", board.draft.selected);
+                    let plan = await_turn(term, &label, task)?;
                     return Ok(Some(engine::adopt(db, id, plan)?));
                 }
             }
@@ -1750,19 +1863,21 @@ pub fn project(args: &[&str], choice: Appearance) -> Result<()> {
     };
     let mut db = Store::open(&root)?;
     screen(choice, |term| {
-        let (r, selected) = loop {
-            let (id, selected) = match args {
-                ["resume", id] => (id.to_string(), 0),
-                [] => match home_page(term, &db)? {
+        // A request opens on its newest revision. The dashboard steps through
+        // the earlier ones.
+        let r = loop {
+            let id = match args {
+                ["resume", id] => id.to_string(),
+                [] => match home_page(term, &db, &root)? {
                     None => return Ok(()),
-                    Some(s) => s,
+                    Some(id) => id,
                 },
-                _ => (String::new(), 0),
+                _ => String::new(),
             };
             let draft = if id.is_empty() {
                 let feature = args.get(1).copied().unwrap_or_default().into();
                 match wizard(term, &root, feature, None)? {
-                    Some(Start::Plan(plan)) => break (engine::create(&mut db, *plan)?, 0),
+                    Some(Start::Plan(plan)) => break engine::create(&mut db, *plan)?,
                     Some(Start::Options(draft)) => {
                         db.save_draft(&draft)?;
                         Some(*draft)
@@ -1781,7 +1896,7 @@ pub fn project(args: &[&str], choice: Appearance) -> Result<()> {
                                 Ok(())
                             })?;
                         }
-                        break (db.load(&id, None)?, selected);
+                        break db.load(&id, None)?;
                     }
                     // A request with options and no plan yet.
                     Err(e) => Some(db.draft(&id).map_err(|_| e)?),
@@ -1790,22 +1905,14 @@ pub fn project(args: &[&str], choice: Appearance) -> Result<()> {
             if let Some(draft) = draft
                 && let Some(r) = choose(term, Some((&root, &mut db)), draft)?
             {
-                break (r, 0);
+                break r;
             }
             // Esc goes back to the project list it was opened from.
             if !args.is_empty() {
                 return Ok(());
             }
         };
-        let archived = selected > 0 && selected < r.revision;
-        let chosen = if archived {
-            db.load(&r.id, Some(selected))?
-        } else {
-            r
-        };
-        let mut app = App::new(chosen, Some(root), Some(db));
-        app.archived = archived;
-        run(term, app)
+        run(term, App::new(r, Some(root), Some(db)))
     })
 }
 

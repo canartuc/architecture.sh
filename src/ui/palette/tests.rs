@@ -15,9 +15,10 @@ fn commands_follow_the_active_context_and_keep_approval_explicit() -> Result<()>
     assert!(has(Scope::Dashboard(&app), "approval"));
     assert!(has(Scope::Dashboard(&app), "nerd fonts"));
     assert!(has(Scope::Dashboard(&app), "colors"));
+    assert!(has(Scope::Dashboard(&app), "view patch"));
     app.view = View::Skills;
     assert!(has(Scope::Dashboard(&app), "add custom skill"));
-    assert!(!has(Scope::Dashboard(&app), "view diff"));
+    assert!(!has(Scope::Dashboard(&app), "view patch"));
     for input in [
         Input::Approval,
         Input::Prompt,
@@ -55,8 +56,8 @@ fn commands_follow_the_active_context_and_keep_approval_explicit() -> Result<()>
             has(scope, "cancel run"),
             matches!(phase, Phase::Running | Phase::Paused | Phase::Blocked)
         );
-        assert_eq!(has(scope, "pause dispatch"), phase == Phase::Running);
-        assert_eq!(has(scope, "manual"), phase != Phase::Running);
+        assert_eq!(has(scope, "run pause"), phase == Phase::Running);
+        assert_eq!(has(scope, "json"), phase != Phase::Running);
         assert_eq!(has(scope, "effort"), phase == Phase::Review);
         assert!(!has(scope, "reset demo"));
     }
@@ -127,13 +128,13 @@ fn categories_open_into_pages_and_commands() -> Result<()> {
     let closed = [
         "Appearance",
         "Agent",
-        "Flow",
-        "Review",
-        "Reset demo",
+        "Plan",
+        "Approval",
+        "Reset the demo",
         "View",
         "Navigate",
-        "Keyboard shortcuts",
-        "Detach",
+        "All keys",
+        "Leave the screen",
     ];
     assert_eq!(names(&m, &items), closed);
     assert_eq!(key(&mut m, Enter), None);
@@ -193,7 +194,7 @@ fn categories_open_into_pages_and_commands() -> Result<()> {
     let at = listed.iter().position(|name| name == "Messages").unwrap();
     assert_eq!(
         listed[at + 1..at + 4],
-        ["Messages", "Filter messages", "Toggle unresolved only"]
+        ["Messages", "Filter the messages", "Open threads only"]
     );
     // While text is typed only the appearance commands apply, so they are shown.
     app.input = Input::Prompt;

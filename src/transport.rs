@@ -111,7 +111,26 @@ fn dispatch(db: &mut Store, id: &str, rev: u32, who: &str, req: Value) -> Result
                         json!({"type":"object","properties":{"id":{"type":"integer"}},"required":["id"],"additionalProperties":false})
                     }
                 };
-                list.push(json!({"name":name,"inputSchema":schema,"description":format!("{name} within this approved revision. Use zero reply_to for new messages, empty required for nonblocking.")}));
+                // Each tool says its own rule: a small model reads no more.
+                let rule = match name {
+                    "directory" => "List the IDs that you can write to.",
+                    "inbox" => "Read the messages that wait for you.",
+                    "send" => {
+                        "Send one new message. Set reply_to to 0. To wait for the answer, write the answer that you need in required. Leave required empty when you do not wait. A sent message is sent: do not return it again in your reply."
+                    }
+                    "reply" => {
+                        "Answer a message. Set reply_to to the ID of that message and leave required empty."
+                    }
+                    "acknowledge" => "Mark the message with this ID as read.",
+                    "resolve" => {
+                        "Close your own question with this ID after you checked its answer."
+                    }
+                    _ => {
+                        "Pass the question with this ID on to the architect, or from the architect to the human."
+                    }
+                };
+                let text = format!("{rule} This tool works within the approved revision only.");
+                list.push(json!({"name":name,"inputSchema":schema,"description":text}));
             }
             json!({"tools":list})
         }
@@ -227,6 +246,18 @@ mod tests {
         for method in ["initialize", "tools/list"] {
             let reply = dispatch(&mut db, "demo", 1, "write", json!({"id":4,"method":method}))?;
             assert_eq!(reply["id"], 4);
+            // Each of the seven tools states its own rule.
+            if let Some(tools) = reply["result"]["tools"].as_array() {
+                let said = |name: &str, rule: &str| {
+                    let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
+                    tool["description"].as_str().unwrap().contains(rule)
+                };
+                assert_eq!(tools.len(), 7);
+                assert!(said("send", "write the answer that you need in required"));
+                assert!(said("send", "do not return it again in your reply"));
+                assert!(said("reply", "Set reply_to to the ID of that message"));
+                assert!(said("escalate", "on to the architect"));
+            }
         }
         assert!(dispatch(&mut db, "demo", 1, "write", json!({})).is_err());
         assert!(call(&mut r, "write", "directory", json!({})).is_err());

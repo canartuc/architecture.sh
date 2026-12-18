@@ -722,6 +722,40 @@ fn the_architect_cannot_answer_for_the_human() -> Result<()> {
     Ok(())
 }
 #[test]
+fn a_hold_adds_no_pause_to_a_run_that_waits_for_the_human() -> Result<()> {
+    use super::{engine::apply_actions, provider::*};
+    let hold = || Coordination {
+        actions: vec![Action {
+            kind: ActionKind::Hold,
+            assignment: "assemble".into(),
+            reason: "It waits for a reply".into(),
+        }],
+        messages: vec![],
+        resolve: vec![],
+    };
+    let mut r = approved();
+    for task in r.tasks.values_mut() {
+        task.status = Status::Passed;
+    }
+    // A question to a step that is done goes to the architect.
+    let ask = send("write", "q", Kind::Question, "Headers?", "yes or no", 0);
+    r.send("assemble", ask)?;
+    assert!(r.needs_architect() && r.ready().is_empty());
+    let mut busy = r.clone();
+    // The architect holds, so the question goes on to the human. The run
+    // waits for that answer already, and the human answers with no other key.
+    apply_actions(&mut r, hold())?;
+    assert_eq!((r.phase, r.messages[0].escalated), (Phase::Running, 2));
+    assert!(r.needs_human(&r.messages[0]) && r.decision == "It waits for a reply");
+    // With a step that can start, a hold is a pause as before.
+    busy.tasks.get_mut("design").unwrap().status = Status::Pending;
+    assert_eq!(busy.ready(), ["design"]);
+    apply_actions(&mut busy, hold())?;
+    assert_eq!(busy.phase, Phase::Paused);
+    Ok(())
+}
+
+#[test]
 fn check_questions_before_dispatch() -> Result<()> {
     use super::{engine::apply_actions, provider::*};
     let mut r = approved();
@@ -945,6 +979,134 @@ fn an_answer_read_without_resolving_reopens_the_question() -> Result<()> {
     assert!(!r.answered(1));
     r.human("assemble", "Yes, always".into(), 1)?;
     assert!(r.answered(1));
+    Ok(())
+}
+
+#[test]
+fn a_step_that_waits_on_a_plain_question_waits_for_its_answer() -> Result<()> {
+    let mut r = approved();
+    // A step that sent no question has nothing to wait for. A note is none.
+    assert!(!r.require("assemble"));
+    r.send(
+        "assemble",
+        send("write", "n", Kind::Note, "Headers stay.", "", 0),
+    )?;
+    assert!(!r.require("assemble"));
+    // Its newest question with no wanted answer becomes the one it waits for.
+    r.send(
+        "assemble",
+        send("write", "q", Kind::Question, "Headers?", "", 0),
+    )?;
+    assert!(r.outstanding().next().is_none());
+    assert!(r.require("assemble"));
+    let q = r.question(2).unwrap();
+    assert_eq!((q.request.required.as_str(), q.escalated), (ANY_ANSWER, 0));
+    assert!(r.events.last().unwrap().ends_with("assemble repaired #2"));
+    assert!(!r.require("assemble"));
+    // A question to a step that cannot run goes to the architect at once.
+    let mut r = approved();
+    r.tasks.get_mut("write").unwrap().status = Status::Passed;
+    r.send(
+        "assemble",
+        send("write", "q", Kind::Question, "Headers?", "", 0),
+    )?;
+    assert!(r.require("assemble"));
+    assert_eq!(r.messages[0].escalated, 1);
+    // A reply that says a sent message again, in other words, adds nothing.
+    let again = send(
+        "write",
+        "q",
+        Kind::Question,
+        "Do the headers stay?",
+        "yes or no",
+        0,
+    );
+    r.post("assemble", vec![again]);
+    assert!(r.messages.len() == 1 && r.messages[0].request.body == "Headers?");
+    assert!(r.events.last().unwrap().ends_with("assemble repeated #1"));
+    // The same message again is no repeat: it is the message that exists.
+    let same = send("write", "q", Kind::Question, "Headers?", ANY_ANSWER, 0);
+    let events = r.events.len();
+    r.post("assemble", vec![same]);
+    assert_eq!((r.messages.len(), r.events.len()), (1, events));
+    // A step waits for one answer at a time. With no answer to its first
+    // question, a second one goes out as a message that needs no answer.
+    let second = send(
+        LEAD,
+        "q2",
+        Kind::Question,
+        "And the footers?",
+        "yes or no",
+        0,
+    );
+    r.post("assemble", vec![second.clone()]);
+    assert_eq!(r.messages[1].request.required, "");
+    assert!(
+        r.events
+            .iter()
+            .any(|e| e.ends_with("assemble eased a message"))
+    );
+    // A note cannot make a step wait, so it loses its wanted answer too.
+    let note = send("write", "n", Kind::Note, "Thanks.", "an answer", 0);
+    r.post("design", vec![note]);
+    assert_eq!(r.messages[2].request.required, "");
+    assert!(
+        r.events
+            .last()
+            .unwrap()
+            .contains("Message #3 design → write")
+    );
+    // After an answer to the first question, the new question takes its place.
+    r.send(
+        LEAD,
+        send("assemble", "a", Kind::Answer, "They stay.", "", 1),
+    )?;
+    r.ack("assemble", &[4]);
+    let third = send(LEAD, "q3", Kind::Question, "And the title?", "a title", 0);
+    r.post("assemble", vec![third]);
+    assert!(r.messages[0].resolved && r.messages[4].request.required == "a title");
+    assert_eq!(r.outstanding().map(|m| m.id).collect::<Vec<_>>(), [5]);
+    // A message that cannot go out is left out, and the rest still counts.
+    let lost = send("nobody", "x", Kind::Note, "Hello", "", 0);
+    let kept = send("write", "y", Kind::Note, "Hello", "", 0);
+    r.post("assemble", vec![lost, kept]);
+    assert_eq!(r.messages.len(), 6);
+    let said = "assemble lost a message · No approved route from assemble to nobody";
+    assert!(r.events.iter().any(|e| e.ends_with(said)));
+    let mut r = approved();
+    r.tasks.get_mut("write").unwrap().status = Status::Passed;
+    r.send(
+        "assemble",
+        send("write", "q", Kind::Question, "Headers?", "", 0),
+    )?;
+    assert!(r.require("assemble"));
+    // A reply that closes a thread of another sender, or one with no
+    // answer, keeps the thread open and says so.
+    r.settle(LEAD, &[1]);
+    r.settle("assemble", &[1, 7]);
+    assert!(!r.messages[0].resolved);
+    let kept: Vec<_> = (r.events.iter().rev().take(3).rev())
+        .map(|event| event.split_once("  ").unwrap().1)
+        .collect();
+    assert_eq!(
+        kept,
+        ["architect kept #1", "assemble kept #1", "assemble kept #7"]
+    );
+    r.send(
+        LEAD,
+        send("assemble", "a", Kind::Answer, "They stay.", "", 1),
+    )?;
+    r.ack("assemble", &[2]);
+    r.settle("assemble", &[1]);
+    assert!(r.messages[0].resolved);
+    // A question of an earlier turn stays as it is.
+    let mut r = approved();
+    r.send(
+        "assemble",
+        send("write", "q", Kind::Question, "Headers?", "", 0),
+    )?;
+    r.tasks.get_mut("assemble").unwrap().turns += 1;
+    assert!(!r.require("assemble"));
     Ok(())
 }
 

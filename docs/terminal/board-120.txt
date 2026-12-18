@@ -1,0 +1,36 @@
+  Markdown review brief · revision 1 · offline demo                                     Board   Map   Plan   Messages
+
+  One step needs your answer.
+  A boxed number is the place of a step in the order. A card moves to the right as its step makes progress.
+
+  Waiting             3 steps  Working              1 step  Needs you            1 step  Done                 1 step
+  ───────────────────────────  ───────────────────────────  ───────────────────────────  ───────────────────────────
+  ╭─────────────────────────╮  ╭─────────────────────────╮  ┏━━━━━━━━━━━━━━━━━━━━━━━━━┓  ╭─────────────────────────╮
+  │  3   Compare the claims │  │  4   Assemble the       │  ┃  2   Summarize changes  ┃  │  1   Define the brief   │
+  │      to the snapshot    │  │      review brief       │  ┃      in Markdown        ┃  │      template           │
+  │      Codex              │  │      Codex              │  ┃      Claude Code        ┃  │      Claude Code        │
+  │      after step 2       │  │      🏃 turn 1          │  ┃      writes SUMMARY.md  ┃  │      ✅ checks passed   │
+  ╰─────────────────────────╯  ╰─────────────────────────╯  ┃ ─────────────────────── ┃  ╰─────────────────────────╯
+  ╭─────────────────────────╮                               ┃ Should the summary      ┃
+  │  5   Check for          │                               ┃ compare against main or ┃
+  │      sensitive content  │                               ┃ the last release?       ┃
+  │      Codex              │                               ┗━━━━━━━━━━━━━━━━━━━━━━━━━┛
+  │      after steps 3, 4   │
+  ╰─────────────────────────╯
+  ╭─────────────────────────╮
+  │  6   Verify the result  │
+  │      Claude Code        │
+  │      after step 5       │
+  ╰─────────────────────────╯
+
+
+
+
+
+
+
+
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ › Step 2 asks: Should the summary compare against main or the last release?                                      │
+  ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  Enter answer   1–6 step   ↑/↓ scroll   Tab next view   Ctrl+P commands   ? all keys   q quit

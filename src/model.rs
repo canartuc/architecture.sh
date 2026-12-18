@@ -250,6 +250,13 @@ pub struct Job {
     pub checks: Vec<String>,
     pub needs: Vec<String>,
 }
+impl Job {
+    /// What the job does to its files, in words.
+    pub fn scope(&self) -> String {
+        let verb = if self.writes { "writes" } else { "reads" };
+        format!("{verb} {}", self.paths.join(", "))
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Proposal {
@@ -325,6 +332,53 @@ pub struct Capabilities {
     pub native_plan: bool,
 }
 impl Proposal {
+    /// The step number of a job, or 0 for an ID that the plan does not have.
+    pub fn number(&self, id: &str) -> usize {
+        let order = self.sequence();
+        let at = order.iter().position(|&i| self.jobs[i].id == id);
+        at.map_or(0, |n| n + 1)
+    }
+    /// An agent in words: you, the architect, or a step with its number.
+    pub fn who(&self, key: &str) -> String {
+        match key {
+            HUMAN => "you".into(),
+            LEAD => "the architect".into(),
+            _ => format!("step {}", self.number(key)),
+        }
+    }
+    /// The routes that the plan closes, in words.
+    pub fn routes(&self, denied: &[[String; 2]]) -> Vec<String> {
+        let route = |r: &[String; 2]| format!("{} → {}", self.who(&r[0]), self.who(&r[1]));
+        denied.iter().map(route).collect()
+    }
+    /// The name of a part, or the ID when the plan does not have the part.
+    pub fn named(&self, id: &str) -> String {
+        let part = self.parts.iter().find(|v| v.id == id);
+        part.map_or_else(|| id.to_string(), |v| v.name.clone())
+    }
+    /// The jobs in the order of the work, as indexes. Each job comes after
+    /// its prerequisites, and the order of the proposal decides the rest.
+    /// The place of a job in this list is its step number on the screen.
+    pub fn sequence(&self) -> Vec<usize> {
+        let count = self.jobs.len();
+        let at = |id: &String| self.jobs.iter().position(|j| j.id == *id);
+        let mut placed = vec![false; count];
+        let mut order = Vec::with_capacity(count);
+        while order.len() < count {
+            let free = |i: &usize| !placed[*i];
+            let ready = |i: &usize| {
+                let mut needs = self.jobs[*i].needs.iter();
+                needs.all(|need| at(need).is_some_and(|k| placed[k]))
+            };
+            // A cycle has no order. Validation refuses such a plan, and the
+            // jobs that are left keep the order of the proposal.
+            let next = (0..count).find(|i| free(i) && ready(i));
+            let next = next.or_else(|| (0..count).find(free)).unwrap();
+            placed[next] = true;
+            order.push(next);
+        }
+        order
+    }
     /// Give a job that has the ID of a part an ID of its own. An architect
     /// that plans a chosen option keeps its part IDs, and a small model then
     /// names the job of a part after it. The two lists never mix in a reply,
@@ -772,13 +826,10 @@ impl Plan {
             ),
             (
                 "steps",
-                p.jobs
-                    .iter()
-                    .map(|j| {
-                        format!(
-                            "- {} {} · {} · after {:?} — {}",
-                            j.id, j.role, j.cli, j.needs, j.task
-                        )
+                (p.sequence().iter().enumerate())
+                    .map(|(n, &i)| {
+                        let j = &p.jobs[i];
+                        format!("{}. {} — {} · {}", n + 1, j.task, j.cli, j.scope())
                     })
                     .collect::<Vec<_>>()
                     .join("\n"),
@@ -829,30 +880,89 @@ impl Plan {
     }
     pub fn summary(&self) -> String {
         let p = &self.proposal;
-        let mut s = format!(
-            "{}\nBase {}\nArchitect {}\nRisks {:?}\nQuestions {:?}\nCross-provider sharing · architect, human and all assignments\nDenied routes {:?} · {} messages · {} turns\nEffective model/effort unknown until provider reports them.\n",
-            self.feature,
+        let order = p.sequence();
+        let number = |id: &String| p.number(id);
+        let named = |id: &String| p.named(id);
+        // What a human reads first comes first: the request, the open
+        // questions and the steps. The limits and the providers come last.
+        let mut s = format!("{}\n", self.feature);
+        if let Some(request) = &self.change_request {
+            let focus = request.assignment.as_ref();
+            let focus = focus.map_or("whole plan".into(), |id| format!("step {}", number(id)));
+            s += &format!("Change request · {focus} · {}\n", request.text);
+        }
+        if let Some(text) = self.chosen() {
+            s += &format!("\nArchitecture {text}\n");
+        }
+        let list = |title: &str, items: &[String]| match items {
+            [] => String::new(),
+            _ => format!("\n## {title}\n- {}\n", items.join("\n- ")),
+        };
+        s += &list("Open questions", &p.questions);
+        s += "\n## Steps\n";
+        for (n, &i) in order.iter().enumerate() {
+            let j = &p.jobs[i];
+            let enabled: Vec<_> = self.skills[&j.part]
+                .iter()
+                .filter(|s| s.enabled)
+                .map(|s| s.name.as_str())
+                .collect();
+            let after: Vec<_> = j.needs.iter().map(|id| number(id).to_string()).collect();
+            s += &format!(
+                "{}. {}\n   {} · {} · {}\n   {} {} · ID {}\n",
+                n + 1,
+                j.task,
+                named(&j.part),
+                j.role,
+                self.settings[&j.id].label(),
+                ["Reads", "Writes"][j.writes as usize],
+                j.paths.join(", "),
+                j.id
+            );
+            for (label, text) in [
+                ("Reads also", j.references.join(", ")),
+                (
+                    ["Starts after step", "Starts after steps"][(after.len() > 1) as usize],
+                    after.join(", "),
+                ),
+                ("Delivers", j.outputs.join(", ")),
+                ("Checks", j.checks.join(" · ")),
+                ("Skills", enabled.join(", ")),
+            ] {
+                if !text.is_empty() {
+                    s += &format!("   {label} {text}\n");
+                }
+            }
+        }
+        s += &list("Risks", &p.risks);
+        s += "\n## Parts\n";
+        for part in &p.parts {
+            s += &format!("- {} / {} — {}\n", part.slice, part.name, part.purpose);
+        }
+        if !p.edges.is_empty() {
+            s += "\n## Relationships\n";
+        }
+        for edge in &p.edges {
+            let (from, to) = (named(&edge.from), named(&edge.to));
+            s += &format!("- {from} → {to} · {}\n", edge.relation);
+        }
+        s += &format!(
+            "\n## Limits and providers\nGit base {}\nArchitect {}\nLimits · {} turns · {} messages\n",
             self.base,
             self.architect.label(),
-            p.risks,
-            p.questions,
-            self.denied,
-            self.max_messages,
-            self.max_turns
+            self.max_turns,
+            self.max_messages
         );
-        if let Some(text) = self.chosen() {
-            s += &format!("Architecture {text}\n");
+        if self.denied.is_empty() {
+            s += "Messages · the architect, you and each step can write to each other\n";
+        } else {
+            let routes = p.routes(&self.denied).join(", ");
+            s += &format!("Messages · closed routes · {routes}\n");
         }
-        if let Some(request) = &self.change_request {
-            s += &format!(
-                "Change request · {} · {}\n",
-                request.assignment.as_deref().unwrap_or("whole flow"),
-                request.text
-            );
-        }
+        s += "A provider reports its model and effort after a turn.\n";
         if let Some(record) = &self.planned_with {
             s += &format!(
-                "Planner requested {} · reported {} · {} reported tokens\n",
+                "Planned with {} · the provider reported {} · {} tokens\n",
                 record.requested.label(),
                 record.reported,
                 record.tokens
@@ -862,40 +972,10 @@ impl Plan {
             }
         }
         for (cli, caps) in &self.capabilities {
+            let structured = ["no", "yes"][caps.structured as usize];
             s += &format!(
-                "{cli} · {} · structured {}\n",
-                caps.version, caps.structured
-            );
-        }
-        for part in &p.parts {
-            s += &format!(
-                "Part {} · {} / {} · {}\n",
-                part.id, part.slice, part.name, part.purpose
-            );
-        }
-        for edge in &p.edges {
-            s += &format!("{} → {} · {}\n", edge.from, edge.to, edge.relation);
-        }
-        for j in &p.jobs {
-            let enabled: Vec<_> = self.skills[&j.part]
-                .iter()
-                .filter(|s| s.enabled)
-                .map(|s| &s.name)
-                .collect();
-            s += &format!(
-                "\n{} / {} · {} · {} · {}\n{}\nScope {:?} · read references {:?} · after {:?}\nOutputs {:?}\nChecks {:?}\nSkills {:?}\n",
-                j.part,
-                j.id,
-                j.role,
-                self.settings[&j.id].label(),
-                if j.writes { "write" } else { "read" },
-                j.task,
-                j.paths,
-                j.references,
-                j.needs,
-                j.outputs,
-                j.checks,
-                enabled
+                "{cli} · {} · structured replies: {structured}\n",
+                caps.version
             );
         }
         s

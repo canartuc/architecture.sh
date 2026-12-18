@@ -1,36 +1,36 @@
- architecture.sh   /   Markdown review brief                                              DEMO · r1 · Review
+  Markdown review brief · revision 1 · offline demo                                     Board   Map   Plan   Messages
 
- ARCHITECT                      │ g Architecture  o Order  p Plan  M Messages  ! Questions
-   Claude Code                  │
-                                │   ╭───────────────────────────────╮               ╭───────────────────────────────╮
-   DESIGN                       │   │       1 Brief template        │   sections    │       2 Change summary        │
-   Brief template               │   │            Design             │──────────────▶│           Analysis            │
-    Design    claude ⏳ Pending │   │            claude             │               │        claude + codex         │
-   ANALYSIS               ╭──────────────────────────────────────────────────────────────────╮──────────────────────╯
-   Change summary         │ Command palette                                           7 / 18 │ ▲    │    Markdown
-    Build     claude ⏳ Pe│ › Type to search…                                                │─┘    │
-    Review    codex  ⏳ Pe│                                                                  │      │
-   DELIVERY               │  ▾ Appearance                                                  3 │      │
-   Brief assembly         │    ▸ Theme · Tokyo Night                                      13 │      ▼
-    Build     codex  ⏳ Pe│    ▸ Font · JetBrains Mono Nerd Font                           9 │──────────────────────╮
-   REVIEW                 │      Open offline gallery in browser                             │Brief assembly        │
-   Evidence check         │  ▾ Agent                                                       3 │  Delivery            │
-    Security  codex  ⏳ Pe│      Prompt selected agent                                     / │    codex             │
-    Sign-off  claude ⏳ Pe│›   ▾ Settings                                                  3 │──────────────────────╯
-                          │        Switch CLI                                              c │
-                          │        Cycle model                                             m │nk claims to tests and
-                          │        Cycle reasoning effort                                  e │
-                          │      Manage skills                                             s │nown
-                          │  ▸ Flow                                                        2 │
-                          │  ▸ Review                                                      2 │
-                          │ ↑/↓ select    →/← open, close    Enter run    Esc close          │
-                          ╰──────────────────────────────────────────────────────────────────╯
-                                │
-                                │
-                                │
-                                │
-  Claude Code  ·  Architect  ·  offline  ·  turn 0 ────────────────────────────────────────────────────────────────────
- › R Revise with AI   ·   try a sample change offline
+  This plan waits for your approval.
+  A boxed number is the place of a step in the order. A card moves to the right as its step makes progress.
 
- 1–9 part   ↑/↓ agent   ←/→ history   R revise   a approve
- Ctrl+P commands   / prompt   ! questions   M messages   ? keys   q detach
+  Waiting             6 steps  Working             0 steps  Needs you           0 steps  Done                0 steps
+  ───────────────────────────  ───────────────────────────  ───────────────────────────  ───────────────────────────
+  ╭─────────────────────────╮                                                                                        ▲
+  │  1   Define the brief ╭──────────────────────────────────────────────────────────────────╮                       █
+  │      template         │ Command palette                                           7 / 18 │                       █
+  │      Claude Code      │ › Type to search…                                                │                       █
+  │      ready to start   │                                                                  │                       █
+  ╰───────────────────────│  ▾ Appearance                                                  3 │                       █
+  ╭───────────────────────│    ▸ Theme · Tokyo Night                                      13 │                       █
+  │  2   Summarize changes│    ▸ Font · JetBrains Mono Nerd Font                           9 │                       █
+  │      in Markdown      │      Open offline gallery in browser                             │                       █
+  │      Claude Code      │  ▾ Agent                                                       3 │                       █
+  │      after step 1     │      Write to the selected agent                               / │                       █
+  ╰───────────────────────│›   ▾ Settings                                                  3 │                       █
+  ╭───────────────────────│        Switch CLI                                              c │                       █
+  │  3   Compare the claim│        Cycle model                                             m │                       █
+  │      to the snapshot  │        Cycle reasoning effort                                  e │                       █
+  │      Codex            │      Skills of the selected step                               s │                       █
+  │      after step 2     │  ▸ Plan                                                        2 │                       ░
+  ╰───────────────────────│  ▸ Approval                                                    2 │                       ░
+  ╭───────────────────────│ ↑/↓ select    →/← open, close    Enter run    Esc close          │                       ░
+  │  4   Assemble the     ╰──────────────────────────────────────────────────────────────────╯                       ░
+  │      review brief       │                                                                                        ░
+  │      Codex              │                                                                                        ░
+  │      after step 1       │                                                                                        ░
+  ╰─────────────────────────╯                                                                                        ▼
+
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ › Press R to try a change of the plan with a prompt                                                              │
+  ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  a approve   R change the plan   1–6 step   ↑/↓ scroll   Tab next view   Ctrl+P commands   ? all keys   q quit

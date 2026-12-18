@@ -44,7 +44,8 @@ fn graphics_are_dynamic() {
                 assert!(frame.contains('━') || frame.contains('┃'));
             }
             a.view = View::Order;
-            assert!(scene(&a, w, h).contains(a.key()));
+            let order = scene(&a, w, h);
+            assert!(sel == 0 || order.contains(&format!("Step {sel} of 6")));
         }
     }
     a.sel = 0;
@@ -60,10 +61,12 @@ fn compact_order_and_page_boundaries() -> Result<()> {
     a.view = View::Order;
     for (w, h) in [(80, 24), (120, 36), (180, 50)] {
         let frame = scene(&a, w, h);
-        assert!(frame.contains("Prerequisite → dependent"));
+        assert!(frame.contains("An arrow goes from a step to the step that waits for it."));
         assert!(!frame.contains("Showing "));
-        for job in &a.run.plan.proposal.jobs {
-            assert!(frame.contains(&job.id), "{frame}");
+        // A box has the number of its step. No box shows an ID.
+        for (n, job) in a.run.plan.proposal.jobs.iter().enumerate() {
+            assert!(frame.contains(&format!("Step {}", n + 1)), "{frame}");
+            assert!(!frame.contains(&format!(" {} ", job.id)), "{frame}");
         }
     }
     let mut plan = a.run.plan.clone();
@@ -78,7 +81,7 @@ fn compact_order_and_page_boundaries() -> Result<()> {
     a.sel = 7;
     let last = scene(&a, 80, 24);
     assert!(last.contains("Showing 7–7 of 7"));
-    assert!(last.contains("followup"));
+    assert!(last.contains("Step 7 of 7"));
     assert!(last.contains('╔'));
     assert!(!scene(&a, 180, 50).contains("Showing "));
     Ok(())
@@ -96,7 +99,7 @@ fn arrows_enter_skipped_columns_in_both_rows() {
     jobs[5].needs = vec![jobs[3].id.clone()];
     let screen = scene(&a, 180, 50);
     let rows = screen.lines().collect::<Vec<_>>();
-    for (arrow, target, delta) in [('▲', "inspect", -4), ('▼', "signoff", 2)] {
+    for (arrow, target, delta) in [('▲', "Step 3", -4), ('▼', "Step 6", 2)] {
         let y = rows.iter().position(|row| row.contains(arrow)).unwrap();
         let x = rows[y].chars().position(|c| c == arrow).unwrap();
         let node = rows[y.checked_add_signed(delta).unwrap()];
@@ -113,7 +116,7 @@ fn approved_settings_are_frozen() -> Result<()> {
     assert!(a.edit_skill('d').is_err());
     assert_eq!(a.run.plan.skills["template"].len(), 2);
     a.change_view(View::Skills);
-    assert!(a.view == View::Map);
+    assert!(a.view == View::Board);
     a.run.approve(&a.run.digest())?;
     let digest = a.run.digest();
     assert!(a.replace(a.run.plan.clone()).is_err());
@@ -135,7 +138,7 @@ fn drafts_follow_selection() -> Result<()> {
     a.entry = "message".into();
     press(&mut a, KeyCode::Backspace)?;
     press(&mut a, KeyCode::Esc)?;
-    assert!(scene(&a, 120, 36).contains("Draft · messag"));
+    assert!(scene(&a, 120, 36).contains("Draft: messag"));
     a.input = Input::Prompt;
     press(&mut a, KeyCode::F(8))?;
     assert!(press(&mut a, KeyCode::Enter).is_err());
@@ -152,7 +155,7 @@ fn drafts_follow_selection() -> Result<()> {
     assert!(a.prompt().is_err());
     press(&mut a, KeyCode::Esc)?;
     a.begin_revision(false)?;
-    assert!(scene(&a, 120, 36).contains("Revise with AI"));
+    assert!(scene(&a, 120, 36).contains("Change the plan · offline example · whole plan"));
     a.entry = "Add details".into();
     assert!(a.prompt().is_err());
     press(&mut a, KeyCode::Esc)?;
@@ -196,7 +199,7 @@ fn scopes_messages_and_skills() -> Result<()> {
     a.run.send("assemble", msg)?;
     a.view = View::Messages;
     a.filter = "analysis".into();
-    assert!(scene(&a, 120, 36).contains("Evidence ["));
+    assert!(scene(&a, 120, 36).contains("Files: empty.csv"));
     a.root = Some(temp.path().into());
     a.view = View::Brief;
     assert!(scene(&a, 120, 36).contains("Decision text"));
@@ -234,11 +237,11 @@ fn selection_safety_and_transient_input() -> Result<()> {
     a.entry = "Release It! = duplicate".into();
     assert!(a.edit_skill('+').is_err());
     assert_eq!(a.focus, 0);
-    assert!(scene(&a, 120, 36).contains("Part skills"));
+    assert!(scene(&a, 120, 36).contains("Skills of Brief template"));
     a.input = Input::Prompt;
     press(&mut a, KeyCode::Up)?;
     assert_eq!(a.key(), LEAD);
-    assert!(scene(&a, 120, 36).contains("Architect"));
+    assert!(scene(&a, 120, 36).contains("Message for the architect · Claude Code"));
     a.input = Input::Browse;
     a.entry = "free".into();
     a.prompt()?;
@@ -257,7 +260,7 @@ fn selection_safety_and_transient_input() -> Result<()> {
     a.input = Input::Answer(2);
     a.run.messages[0].resolved = true;
     a.entry = "option 2".into();
-    assert!(scene(&a, 120, 36).contains("Reply to write"));
+    assert!(scene(&a, 120, 36).contains("Your answer to step 2 · question #2"));
     a.prompt()?;
     assert_eq!(a.run.messages.last().unwrap().request.reply_to, 2);
     a.input = Input::Answer(1);
@@ -265,7 +268,7 @@ fn selection_safety_and_transient_input() -> Result<()> {
     assert!(a.prompt().is_err());
     assert!(a.replies.is_empty());
     a.input = Input::Browse;
-    assert!(super::draw::view(&a).is_empty());
+    assert!(super::draw::view(&a, &lanes::steps(&a)).is_empty());
     Ok(())
 }
 
@@ -277,7 +280,7 @@ fn diagram_uses_more_than_one_row() -> Result<()> {
     p.jobs[4].needs.push("write".into());
     p.parts[1].slice = p.parts[0].slice.clone();
     a.view = View::Order;
-    assert!(scene(&a, 180, 50).contains("signoff"));
+    assert!(scene(&a, 180, 50).contains("Step 6"));
     let mut t = Terminal::new(TestBackend::new(1, 1))?;
     t.draw(|f| put(f, 2, 1, 1, "outside", normal()))?;
     Ok(())
@@ -405,18 +408,44 @@ fn edit_unicode_and_scroll_per_agent() -> Result<()> {
     let agent = a.sel;
     shift(&mut a, KeyCode::Up)?;
     let view = scene(&a, 120, 36);
-    assert!(view.contains("You › Message 99") && view.contains("Shift+↑/↓ history"));
+    assert!(view.contains("You › Message 99") && view.contains("Shift+↑/↓ earlier messages"));
     shift(&mut a, KeyCode::Down)?;
     assert!(scene(&a, 120, 36).contains("You › Message 102"));
+    // A long text goes on in the next row of the box, up to three rows. A
+    // row ends after a word. The earlier messages move up with the box.
+    a.entry = "word ".repeat(40);
+    a.after = 0;
+    let view = scene(&a, 80, 24);
+    let rows: Vec<_> = view.lines().filter(|line| line.contains("┃ ")).collect();
+    assert_eq!(rows.len(), 3, "{view}");
+    assert!(rows[0].contains("┃ › word word") && rows[2].contains("word ▏"));
+    assert!(view.contains("You › Message 102"));
+    // More rows than three follow the cursor, and the mark is on the first.
+    a.entry = "word ".repeat(80);
+    a.after = 0;
+    let view = scene(&a, 80, 24);
+    assert!(!view.contains("┃ › word") && view.contains("word ▏"));
+    assert_eq!(view.lines().filter(|line| line.contains("┃ ")).count(), 3);
+    a.after = a.entry.chars().count();
+    let view = scene(&a, 80, 24);
+    assert!(view.contains("┃ › ▏word word"), "{view}");
+    // A word that is longer than a row breaks at the width.
+    let rows = super::draw::fold(&"x".repeat(25), 10);
+    assert_eq!(rows, ["x".repeat(10), "x".repeat(10), "x".repeat(5)]);
+    assert_eq!(
+        super::draw::fold("one two  three", 8),
+        ["one two ", " three"]
+    );
+    a.entry.clear();
     assert_eq!((a.sel, a.history_offset), (agent, 0));
     // In a field with no agent to change, the arrows scroll the text above.
     a.input = Input::Approval;
     a.expected = a.run.digest();
     press(&mut a, KeyCode::Down)?;
-    assert_eq!(a.scroll, 3);
-    assert!(scene(&a, 120, 36).contains("Esc cancel   ↑/↓ scroll"));
+    assert_eq!(a.scroll.get(), 3);
+    assert!(scene(&a, 120, 36).contains("↑/↓ scroll   Esc cancel"));
     press(&mut a, KeyCode::Up)?;
-    assert_eq!(a.scroll, 0);
+    assert_eq!(a.scroll.get(), 0);
     a.input = Input::Prompt;
     a.entry = "z".repeat(4096);
     press(&mut a, KeyCode::Char('x'))?;
@@ -436,7 +465,8 @@ fn edit_unicode_and_scroll_per_agent() -> Result<()> {
     a.run.messages[0].held = false;
     a.run.ack(LEAD, &[1]);
     assert!(a.prompt_history()[0].contains("delivered"));
-    assert!(a.title().contains("queue"));
+    a.note.clear();
+    assert!(scene(&a, 120, 36).contains("The message waits for the next turn of this agent."));
     Ok(())
 }
 
@@ -468,27 +498,80 @@ fn revision_payload_keeps_the_feature_and_scope_separate() -> Result<()> {
     assert_eq!(next.plan.skills["handoff"].len(), 2);
     assert_eq!(next.plan.job("signoff")?.part, "handoff");
     assert!(next.approval.is_empty());
-    assert!(revision::changes(&a.run.plan, &next.plan).contains("+ Part handoff"));
+    let added = revision::changes(&a.run.plan, &next.plan);
+    assert!(added.contains("+ Part · Review / Handoff — "));
+    assert!(added.contains("~ Step 6 · part   Evidence check → Handoff"));
     let removed = revision::changes(&next.plan, &a.run.plan);
-    assert!(removed.contains("− Part handoff") && removed.contains("− Link evidence"));
+    assert!(removed.contains("− Part · Handoff"));
+    assert!(removed.contains("− Relationship · Evidence check → Handoff · verified"));
     let mut plan = a.run.plan.clone();
     plan.proposal.parts[0].name = "Edited name".into();
     plan.proposal.jobs[1].id = "rewrite".into();
     plan.proposal.jobs[3].writes = false;
+    plan.proposal.jobs[3].cli = Cli::Claude;
+    plan.proposal.jobs[3].task = "Assemble it.".into();
+    plan.proposal.jobs[3].paths.push("EXTRA.md".into());
+    plan.proposal.jobs[3].references = vec!["README.md".into()];
+    plan.proposal.jobs[3].outputs.clear();
     plan.proposal.jobs[4]
         .checks
         .push("Check a reference".into());
+    plan.proposal.jobs[4].needs.clear();
+    plan.proposal.jobs[5].needs = vec!["design".into()];
+    plan.proposal.risks.clear();
+    plan.denied.push(["design".into(), "audit".into()]);
+    // The review names a closed route by its steps too.
+    let mut closed = a.run.plan.clone();
+    closed.denied = vec![
+        ["design".into(), "audit".into()],
+        [LEAD.into(), HUMAN.into()],
+    ];
+    let routes = "closed routes · step 1 → step 5, the architect → you\n";
+    assert!(closed.summary().contains(routes));
     let diff = revision::changes(&a.run.plan, &plan);
+    // A step has its number in the plan that holds it. No line shows an ID.
     for text in [
-        "~ Part template",
-        "+ Assignment rewrite",
-        "− Assignment write",
-        "~ assemble · writes",
-        "Check a reference",
+        "~ Part Brief template · Design / Brief template → Design / Edited name — ",
+        "+ New step 2 · Summarize changes in Markdown. · Change summary · Build · Claude Code",
+        " · writes SUMMARY.md · starts after step 1",
+        "− Old step 2 · Summarize changes in Markdown.",
+        // A value is plain text: no quotes, no brackets, yes or no.
+        "~ Step 3 · writes files   yes → no",
+        "~ Step 3 · agent   Codex → Claude Code",
+        "~ Step 3 · task   Assemble the review brief. → Assemble it.",
+        // An item of a list is new or it is gone.
+        "+ Step 3 · file · EXTRA.md",
+        "+ Step 3 · reads also · README.md",
+        "− Step 3 · delivers · REVIEW.md",
+        "+ Step 4 · check · Check a reference",
+        "~ Step 4 · starts after   steps 3, 4 → nothing",
+        "~ Step 5 · starts after   step 5 → step 1",
+        "− Risk · A changed base invalidates evidence.",
+        "+ Closed route · step 1 → step 4",
     ] {
         assert!(diff.contains(text), "{text}: {diff}");
     }
-    assert!(revision::changes(&plan, &plan).contains("No flow changes"));
+    assert!(revision::changes(&plan, &plan).contains("This proposal changes nothing."));
+    // The same items in another order are one line. A new decision shows
+    // its new text only: the earlier text is in the earlier revision.
+    let mut first = a.run.plan.clone();
+    first.proposal.jobs[0].checks = vec!["One".into(), "Two".into()];
+    let mut second = first.clone();
+    second.proposal.jobs[0].checks.reverse();
+    second.proposal.plan = "A new decision.".into();
+    second.proposal.questions = vec!["Which base?".into()];
+    second.proposal.parts[1].purpose = "Hold the summary.".into();
+    let name = second.proposal.parts[1].name.clone();
+    let diff = revision::changes(&first, &second);
+    assert!(diff.contains(&format!("~ Part {name} · purpose   Hold the summary.")));
+    assert_eq!(diff.matches("~ Part").count(), 1);
+    for text in [
+        "~ Step 1 · check   the order changed",
+        "~ Decision   A new decision.",
+        "+ Open question · Which base?",
+    ] {
+        assert!(diff.contains(text), "{text}: {diff}");
+    }
     Ok(())
 }
 
@@ -518,9 +601,14 @@ fn question_selection_keeps_each_reply_attached_to_its_thread() -> Result<()> {
     }
     a.switch(View::Questions);
     a.focus = 1;
+    // The list shows the question in full, so the box does not say it again.
     let screen = scene(&a, 80, 24);
-    assert!(screen.contains("write asks  Which revision?"));
+    assert!(screen.contains("Which revision?") && !screen.contains("Step 2 asks:"));
+    assert!(screen.contains("│ › Press Enter to answer this question"));
     let mid = a.focused_question().unwrap().id;
+    // A focus past the end of the list means the last question.
+    a.focus = 9;
+    assert_eq!(a.focused_question().unwrap().id, mid);
     a.begin_answer(mid);
     a.entry = "main".into();
     press(&mut a, KeyCode::Esc)?;
@@ -539,7 +627,7 @@ fn question_selection_keeps_each_reply_attached_to_its_thread() -> Result<()> {
     a.view = View::Questions;
     assert!(scene(&a, 80, 24).contains("SUMMARY.md"));
     a.run.messages[1].resolved = true;
-    assert!(scene(&a, 80, 24).contains("Question closed"));
+    assert!(scene(&a, 80, 24).contains("This question is closed"));
     assert!(a.prompt().is_err());
     assert_eq!(a.run.messages.len(), 3);
     Ok(())
@@ -553,7 +641,7 @@ fn edits_without_changes_keep_the_revision() -> Result<()> {
     a.run.phase = Phase::Paused;
     a.replace(a.run.plan.clone())?;
     assert_eq!(a.run.revision, 1);
-    assert_eq!(a.note, "No changes · revision kept");
+    assert_eq!(a.note, "Nothing changed. The revision stays.");
     let mut plan = a.run.plan.clone();
     plan.template += "\nReviewed";
     a.replace(plan)?;
@@ -565,7 +653,7 @@ fn edits_without_changes_keep_the_revision() -> Result<()> {
     // The patch on screen belongs to the assignment that was selected.
     a.view = View::Diff;
     a.select(1);
-    assert!(a.view == View::Map);
+    assert!(a.view == View::Board);
     Ok(())
 }
 
@@ -598,41 +686,42 @@ fn the_selected_message_stays_on_screen() -> Result<()> {
 #[test]
 fn states_carry_marks_and_a_running_turn_moves() -> Result<()> {
     let marks = [
-        ("Pending", "⏳"),
-        ("Running", "🏃"),
-        ("Waiting", "💬"),
-        ("Passed", "✅"),
+        ("Waiting", "⏳"),
+        ("Working", "🏃"),
+        ("Asking", "💬"),
+        ("Done", "✅"),
         ("Failed", "❌"),
         ("Unknown", "❓"),
-        ("YOU", "🙋"),
         ("Needs you", "🙋"),
     ];
     for (state, mark) in marks {
         assert_eq!(marked(state, false), format!("{mark} {state}"));
     }
-    assert_eq!(marked("Running", true), "🚶 Running");
-    assert_eq!(marked("claude + codex", true), "claude + codex");
+    assert_eq!(marked("Working", true), "🚶 Working");
+    assert_eq!(marked("existing", true), "existing");
     let mut a = ui();
-    let still = scene(&a, 120, 36);
-    assert!(!a.moving() && still.contains("⏳") && !still.contains("🏃"));
+    assert!(!a.moving() && !scene(&a, 120, 36).contains("🏃"));
     a.run.tasks.get_mut("write").unwrap().status = Status::Running;
     a.run.tasks.get_mut(LEAD).unwrap().status = Status::Running;
     a.sel = 2;
     assert!(a.moving() && a.key() == "write");
-    // The architect, the assignment, its part and its details all move.
-    assert_eq!(scene(&a, 120, 36).matches("🏃").count(), 4);
+    // The card of the step moves on the board.
+    assert_eq!(scene(&a, 120, 36).matches("🏃").count(), 1);
+    // On the map the part of the step and its details move.
+    a.view = View::Map;
+    assert_eq!(scene(&a, 120, 36).matches("🏃").count(), 2);
     a.beat = true;
     let step = scene(&a, 120, 36);
-    assert_eq!(step.matches("🚶").count(), 4);
+    assert_eq!(step.matches("🚶").count(), 2);
     assert!(!step.contains("🏃"));
-    // A live project names the running turn in the status line.
-    assert!(a.title().contains("offline"));
-    a.root = Some(PathBuf::from("fixture"));
-    assert!(a.title().contains("·  running  ·"));
+    // The details of the architect say that it is at work.
+    a.sel = 0;
+    assert!(scene(&a, 120, 36).contains("The architect · 🚶"));
     // An earlier revision is history. Nothing in it is at work.
     a.archived = true;
-    assert!(!a.moving() && a.title().contains("archive"));
-    assert_eq!(scene(&a, 120, 36).matches("🚶").count(), 3);
+    let history = scene(&a, 120, 36);
+    assert!(!a.moving() && history.contains("Revision 1 is history. It is read only."));
+    assert!(!history.contains("The architect ·"));
     // The architect shows what planning reported until a turn reports again.
     let mut a = ui();
     let record = |model: &str| PlanningRecord {
@@ -644,12 +733,13 @@ fn states_carry_marks_and_a_running_turn_moves() -> Result<()> {
         repairs: vec![],
     };
     a.run.plan.planned_with = Some(record("claude-test / unknown"));
-    assert!(scene(&a, 120, 36).contains("Reported claude-test / unknown"));
+    a.view = View::Map;
+    assert!(scene(&a, 120, 36).contains("Provider reported claude-test / unknown"));
     a.sel = 1;
-    assert!(scene(&a, 120, 36).contains("Reported unknown"));
+    assert!(scene(&a, 120, 36).contains("Provider reported unknown"));
     a.sel = 0;
     a.run.tasks.get_mut(LEAD).unwrap().actual = "claude-next / high".into();
-    assert!(scene(&a, 120, 36).contains("Reported claude-next / high"));
+    assert!(scene(&a, 120, 36).contains("Provider reported claude-next / high"));
     // An overlay that starts on the second half of a mark removes the mark.
     let mut t = Terminal::new(TestBackend::new(12, 3))?;
     t.draw(|f| {
@@ -661,5 +751,486 @@ fn states_carry_marks_and_a_running_turn_moves() -> Result<()> {
     let buffer = t.backend().buffer();
     assert_eq!(buffer[(3, 1)].symbol(), " ");
     assert_eq!(buffer[(3, 2)].symbol(), "o");
+    Ok(())
+}
+
+/// A plan with more steps than a lane shows: the six of the sample, then a
+/// chain of eight, and a last step that waits for two of them.
+fn long() -> Result<App> {
+    let mut a = ui();
+    let mut plan = a.run.plan.clone();
+    let mut last = "signoff".to_string();
+    for i in 0..8 {
+        let mut extra = plan.proposal.jobs[5].clone();
+        extra.id = format!("more{i}");
+        extra.task = format!("Check part {i} of the long plan again.");
+        extra.needs = vec![last];
+        last = extra.id.clone();
+        plan.proposal.jobs.push(extra);
+    }
+    plan.proposal.jobs[13].needs = vec!["more5".into(), "more6".into()];
+    plan.max_turns = 64;
+    plan.sync();
+    a.run = Run::new("long".into(), 1, plan)?;
+    Ok(a)
+}
+
+#[test]
+fn a_step_number_is_its_place_in_the_order_of_the_work() -> Result<()> {
+    let mut p = sample()?.plan.proposal;
+    assert_eq!(p.sequence(), [0, 1, 2, 3, 4, 5]);
+    // The first step of the work can be the last job of the proposal.
+    let first = p.jobs.remove(0);
+    p.jobs.push(first);
+    assert_eq!(p.sequence(), [5, 0, 1, 2, 3, 4]);
+    assert_eq!((p.number("design"), p.number("write")), (1, 2));
+    assert_eq!((p.number("signoff"), p.number("ghost")), (6, 0));
+    assert_eq!(p.who(HUMAN), "you");
+    assert_eq!(p.who(LEAD), "the architect");
+    assert_eq!(p.who("audit"), "step 5");
+    assert_eq!(p.named("summary"), "Change summary");
+    assert_eq!(p.named("ghost"), "ghost");
+    // A job that waits for an unknown job, or in a cycle, has no place of
+    // its own. It comes when no other job is ready, in the order of the plan.
+    let mut p = sample()?.plan.proposal;
+    p.jobs[1].needs = vec!["ghost".into()];
+    assert_eq!(p.sequence(), [0, 3, 1, 2, 4, 5]);
+    p.jobs[0].needs = vec!["signoff".into()];
+    assert_eq!(p.sequence(), [0, 3, 1, 2, 4, 5]);
+    Ok(())
+}
+
+#[test]
+fn the_board_puts_each_step_in_a_lane() -> Result<()> {
+    let mut a = ui();
+    let lanes = |a: &App| {
+        let steps = lanes::steps(a);
+        steps.iter().map(|s| s.lane).collect::<Vec<_>>()
+    };
+    // A plan in review: each step waits, and no card is selected.
+    let board = scene(&a, 120, 50);
+    assert!(board.contains("This plan waits for your approval."));
+    assert!(board.contains("6 steps") && board.contains("0 steps"));
+    assert!(board.contains("ready to start") && board.contains("after step 1"));
+    assert!(board.contains("after steps 3, 4") && !board.contains('┏'));
+    assert_eq!(lanes(&a), [lanes::Lane::Waiting; 6]);
+    // A narrow card takes the short wording, and a part of it when neither fits.
+    let steps = lanes::steps(&a);
+    let waits = |width| lanes::state(&a, &steps, &steps[4], width).0;
+    assert_eq!(waits(16), "after steps 3, 4");
+    assert_eq!(waits(12), "after 3, 4");
+    assert_eq!(waits(7), "after…");
+    // A run: one step of each state.
+    a.run.approve(&a.run.digest())?;
+    for (id, status) in [
+        ("design", Status::Passed),
+        ("write", Status::Running),
+        ("inspect", Status::Waiting),
+        ("assemble", Status::Failed),
+        ("audit", Status::Unknown),
+    ] {
+        a.run.tasks.get_mut(id).unwrap().status = status;
+    }
+    a.run.tasks.get_mut("write").unwrap().turns = 2;
+    use lanes::Lane::{Done, NeedsYou, Waiting, Working};
+    assert_eq!(
+        lanes(&a),
+        [Done, Working, Working, NeedsYou, NeedsYou, Waiting]
+    );
+    let board = scene(&a, 120, 36);
+    for text in [
+        "✅",
+        "checks passed",
+        "🏃",
+        "turn 2",
+        "💬",
+        "asked a peer",
+        "❌",
+        "failed",
+        "❓",
+        "result unknown",
+        "after step 5",
+        "2 steps",
+        "1 step ",
+        "2 steps are working.",
+    ] {
+        assert!(board.contains(text), "{text}\n{board}");
+    }
+    // A step that asked another step names it. A question for you moves
+    // its step to the lane that needs you, and the card shows the question.
+    let ask = |to: &str, body: &str| crate::demo::send(to, "k", Kind::Question, body, "name", 0);
+    a.run.send("inspect", ask("assemble", "Which section?"))?;
+    assert!(scene(&a, 120, 36).contains("asked step 4"));
+    // The map and the order use the same words, and name who asks whom.
+    a.sel = 3;
+    for view in [View::Map, View::Order] {
+        a.view = view;
+        let drawing = scene(&a, 120, 36);
+        for text in ["❌", "Failed", "Step 3 asks step 4: Which section?"] {
+            assert!(drawing.contains(text), "{text}\n{drawing}");
+        }
+    }
+    let order = scene(&a, 120, 36);
+    assert!(order.contains("Unknown") && order.contains("Asking"));
+    a.view = View::Board;
+    let long = "Should the summary compare against main or the last release, and which of the two does the reviewer of this change expect to see first in the brief?";
+    a.run.send("write", ask(HUMAN, long))?;
+    a.sel = 2;
+    let board = scene(&a, 120, 36);
+    assert_eq!(lanes(&a)[1], NeedsYou);
+    assert!(board.contains("One step needs your answer.") && board.contains('┏'));
+    // The last row of a cut question takes what fits of the rest.
+    assert!(board.contains("writes SUMMARY.md") && board.contains("the last release, and…"));
+    assert!(board.contains("Step 2 asks: Should the summary compare"));
+    // A long question goes on in the next row of the box, and the cards
+    // give that row away. The box shows three rows at the most.
+    assert!(board.contains("│ › Step 2 asks: Should the summary compare"));
+    assert!(board.contains("│   reviewer of this change expect to see first in the brief?"));
+    let narrow = scene(&a, 80, 24);
+    assert!(narrow.contains("│   see first in the brief?"), "{narrow}");
+    a.run.messages.last_mut().unwrap().request.body = long.repeat(3);
+    let narrow = scene(&a, 80, 24);
+    assert!(narrow.contains("│ › Step 2 asks: Should the summary compare"));
+    let rows: Vec<_> = narrow.lines().filter(|l| l.starts_with(" │ ")).collect();
+    assert_eq!(rows.len(), 3, "{narrow}");
+    assert!(rows[2].contains("main or the…") && !rows[1].contains('…'));
+    a.run.messages.last_mut().unwrap().request.body = long.into();
+    // A step that read the answer of the human and still waits asks again.
+    let saved = a.run.clone();
+    let mid = a.run.messages.last().unwrap().id;
+    a.run.human("write", "Compare against main.".into(), mid)?;
+    assert!(!scene(&a, 120, 36).contains("Step 2 asks"));
+    a.run.ack("write", &[mid + 1]);
+    assert!(scene(&a, 120, 36).contains("│ › Step 2 asks again: Should the summary compare"));
+    a.run = saved;
+    // More questions, and a question of the architect.
+    a.run.send("design", ask(HUMAN, "Which title?"))?;
+    assert!(scene(&a, 120, 36).contains("2 questions need your answer."));
+    // A message names the steps that wait for its answer, if there are any.
+    a.run.send("signoff", ask(HUMAN, "Who signs?"))?;
+    a.view = View::Messages;
+    a.focus = 1;
+    let list = scene(&a, 120, 36);
+    assert!(list.contains("#2 · step 2 → you") && list.contains("Waits for this answer: step 3"));
+    assert!(list.contains("#4 · step 6 → you") && list.contains("Who signs?"));
+    assert_eq!(list.matches("Waits for this answer").count(), 2);
+    // A closed question holds no step, so the line goes.
+    a.run
+        .messages
+        .iter_mut()
+        .for_each(|m| m.resolved = m.id == 2);
+    let list = scene(&a, 120, 36);
+    assert!(list.contains("#2 · step 2 → you · closed"));
+    assert_eq!(list.matches("Waits for this answer").count(), 1);
+    Ok(())
+}
+
+#[test]
+fn the_headline_says_what_the_run_needs() -> Result<()> {
+    let mut a = ui();
+    let says = |a: &App, text: &str| {
+        let board = scene(a, 100, 30);
+        assert!(board.contains(text), "{text}\n{board}");
+    };
+    a.run.plan.proposal.questions = vec!["Which base?".into()];
+    says(&a, "The architect has one question for you.");
+    a.run.plan.proposal.questions.push("Which title?".into());
+    says(&a, "The architect has 2 questions for you.");
+    a.run.plan.proposal.questions.clear();
+    a.run.approve(&a.run.digest())?;
+    says(&a, "No step is working now.");
+    a.run.tasks.get_mut(LEAD).unwrap().status = Status::Running;
+    says(&a, "The architect chooses the next step.");
+    a.run.tasks.get_mut("design").unwrap().status = Status::Running;
+    a.run.tasks.get_mut("assemble").unwrap().status = Status::Running;
+    says(&a, "2 steps are working.");
+    let ask = crate::demo::send(HUMAN, "k", Kind::Question, "Go on?", "yes or no", 0);
+    a.run.send(LEAD, ask)?;
+    says(&a, "The architect needs your answer.");
+    says(&a, "The architect asks: Go on?");
+    for (phase, text) in [
+        (Phase::Paused, "The run is paused."),
+        (Phase::Blocked, "The run stopped. It needs you."),
+        (Phase::Cancelled, "The run was cancelled."),
+        (Phase::Declined, "You declined this plan."),
+        (
+            Phase::Ready,
+            "All steps are done. The patch is ready for your review.",
+        ),
+    ] {
+        a.run.phase = phase;
+        says(&a, text);
+    }
+    // A run that stopped says why in the second line.
+    a.run.phase = Phase::Blocked;
+    a.run.event("Evidence gate failed");
+    says(&a, "Evidence gate failed");
+    // A run that the architect paused says so, with the reason and the keys.
+    // A long reason ends with a mark.
+    a.run.phase = Phase::Paused;
+    a.run.messages.clear();
+    a.run
+        .event("Architect Hold write · The human must name the base");
+    for text in [
+        "The architect paused the run. It needs you.",
+        "The architect waits: The human must name the base",
+        "Press l to read the reason. Then press w to continue, or R to change the plan",
+        "w continue   l activity   x cancel",
+    ] {
+        says(&a, text);
+    }
+    a.run.event(&format!(
+        "Architect RequestRevision write · {}",
+        "Two writers. ".repeat(9)
+    ));
+    says(
+        &a,
+        "The architect asks for a change of the plan: Two writers.",
+    );
+    says(&a, "Two writers. Two writers…  ");
+    // A pause of the human after it is a pause with no reason to show.
+    a.run.event("Human: pause");
+    says(&a, "The run is paused.");
+    says(&a, "A boxed number is the place of a step in the order.");
+    a.run.phase = Phase::Blocked;
+    a.archived = true;
+    says(&a, "Revision 1 is history. It is read only.");
+    says(&a, "This revision is history. Press → for the next one.");
+    Ok(())
+}
+
+#[test]
+fn only_the_cards_scroll_and_a_selected_card_comes_into_view() -> Result<()> {
+    let mut a = long()?;
+    let top = |screen: &str| screen.lines().take(7).map(String::from).collect::<Vec<_>>();
+    let first = scene(&a, 80, 24);
+    assert!(first.contains("14 steps") && first.contains("1–14 step"));
+    for mark in ["▲", "█", "░", "▼"] {
+        assert!(first.contains(mark), "{mark}\n{first}");
+    }
+    assert_eq!(a.cards.get(), 0);
+    // The arrows move the cards by three lines. The lines above stay.
+    a.page(true);
+    let moved = scene(&a, 80, 24);
+    assert_eq!(a.cards.get(), 3);
+    assert_eq!(top(&first), top(&moved));
+    assert_ne!(first, moved);
+    a.page(false);
+    a.page(false);
+    assert_eq!(scene(&a, 80, 24), first);
+    // The offset stops at the last card.
+    for _ in 0..80 {
+        a.page(true);
+    }
+    let end = scene(&a, 80, 24);
+    let most = a.cards.get();
+    assert!(most > 3 && most < 240 && end.contains(" 14 "));
+    // A step that is selected by its number comes into view.
+    a.pick(1)?;
+    assert!(scene(&a, 80, 24).contains("┏") && a.cards.get() == 0);
+    a.pick(14)?;
+    let last = scene(&a, 80, 24);
+    assert!(a.cards.get() == most && last.contains("┏"));
+    // Two numbers of two digits need the short wording in a narrow card.
+    assert!(last.contains("after 12, 13") && !last.contains("after steps 12, 13"));
+    assert!(scene(&a, 180, 50).contains("after steps 12, 13"));
+    assert!(a.pick(15).unwrap_err().to_string().contains("No such step"));
+    // In a text view the same keys scroll the text.
+    let cards = a.cards.get();
+    a.view = View::Plan;
+    a.page(true);
+    assert_eq!((a.scroll.get(), a.cards.get()), (3, cards));
+    // A board with each card in view has no bar.
+    let small = ui();
+    let all = scene(&small, 180, 50);
+    assert!(!all.contains('▲') && !all.contains('█'));
+    Ok(())
+}
+
+#[test]
+fn digits_select_a_step_and_two_quick_digits_a_step_from_ten() -> Result<()> {
+    let mut a = long()?;
+    a.digit(1, None)?;
+    assert_eq!(a.place(), 1);
+    // The second digit comes soon after the first.
+    let before = a.typed.take();
+    assert!(before.is_some());
+    a.digit(4, before)?;
+    assert_eq!(a.place(), 14);
+    assert!(a.typed.is_none());
+    // A late digit is a number of its own.
+    let late = Instant::now() - Duration::from_secs(2);
+    a.digit(4, Some((1, late)))?;
+    assert_eq!(a.place(), 4);
+    // No step has the number 49, so the 9 selects step 9.
+    let four = a.typed.take();
+    a.digit(9, four)?;
+    assert_eq!(a.place(), 9);
+    // No step has the number 90, so the 0 selects the architect.
+    let nine = a.typed.take();
+    a.digit(0, nine)?;
+    assert!(a.sel == 0 && a.place() == 0 && a.typed.is_none());
+    // The digits 1 and 0 select step 10.
+    a.digit(1, None)?;
+    let one = a.typed.take();
+    a.digit(0, one)?;
+    assert_eq!(a.place(), 10);
+    a.digit(0, None)?;
+    // The next and the previous step go around through the architect.
+    a.select(-1);
+    assert_eq!(a.place(), 14);
+    a.select(1);
+    assert_eq!(a.place(), 0);
+    a.select(1);
+    assert_eq!((a.place(), a.key()), (1, "design"));
+    Ok(())
+}
+
+#[test]
+fn small_screens_keep_the_keys_that_matter() -> Result<()> {
+    let mut a = ui();
+    a.run.plan.feature =
+        "Build a Markdown review brief with a very long name for a title line".into();
+    let narrow = scene(&a, 80, 24);
+    assert!(narrow.contains("… · revision 1") && !narrow.contains("offline demo"));
+    assert!(narrow.contains("? all keys   q quit") && !narrow.contains("Ctrl+P commands"));
+    let wide = scene(&a, 180, 50);
+    assert!(wide.contains(" · revision 1 · offline demo") && wide.contains("Ctrl+P commands"));
+    // A time is a few words, and the newest event comes first.
+    for (seconds, text) in [
+        (59, "now"),
+        (120, "2 min ago"),
+        (7200, "2 h ago"),
+        (200_000, "2 d ago"),
+    ] {
+        assert_eq!(super::draw::since(seconds), text);
+    }
+    a.run.event("First");
+    a.run.event("write started on abc");
+    a.view = View::Activity;
+    let activity = scene(&a, 80, 24);
+    let newest = activity.find("now · Step 2 started a turn.").unwrap();
+    assert!(newest < activity.find("now · First").unwrap());
+    // An event is a sentence on the screen. It names a step by its number
+    // where the log holds the ID of a job. A word of a report stays as it is.
+    let code = "379955f70170f94bcbd3b945700b5a17";
+    for (event, text) in [
+        (
+            "Proposal ready. Nothing has been dispatched.",
+            "The plan is ready. No step started.",
+        ),
+        (
+            "Revision created. Threads archived. Approval required.",
+            "A new revision. It needs your approval.",
+        ),
+        ("Archived on replan", "A newer revision replaced this one."),
+        ("Explicit continuation", "You continued the run."),
+        ("Human: decline", "You declined the plan."),
+        ("Human: pause", "You paused the run."),
+        ("Human: cancel", "You cancelled the run."),
+        (
+            &format!("Human approved r12 {code}"),
+            "You approved revision 12 with the code 379955f7.",
+        ),
+        ("Hold #3: true", "You hold message #3."),
+        ("Hold #3: false", "You released message #3."),
+        ("Escalated #1 to human", "Question #1 now waits for you."),
+        (
+            "Message #1 architect → write · Question",
+            "Message #1 · the architect → step 2 · question",
+        ),
+        (
+            "Blocked audit: No link: see the brief",
+            "Step 5 stopped the run: No link: see the brief",
+        ),
+        (
+            "Architect Dispatch design · Start: it is ready",
+            "The architect starts step 1: Start: it is ready",
+        ),
+        (
+            "Architect Hold architect · Needs decision",
+            "The architect waits: Needs decision",
+        ),
+        (
+            "Architect RequestRevision architect · Two writers",
+            "The architect asks for a change of the plan: Two writers",
+        ),
+        (
+            "Architect Summarize architect · All passed",
+            "The architect sums up the run: All passed",
+        ),
+        // A job ID in brackets after a step says nothing to the human.
+        (
+            "Architect Dispatch write · Step 1 (design) passed",
+            "The architect starts step 2: Step 1 passed",
+        ),
+        ("architect started on abc", "The architect started a turn."),
+        ("inspect awaiting reply", "Step 3 waits for a reply."),
+        ("write resolved #3", "Step 2 closed thread #3."),
+        (
+            "write eased a message",
+            "Step 2 waits for one answer at a time. Its new message needs no answer.",
+        ),
+        (
+            "write lost a message · No approved route from write to nobody",
+            "Step 2 wrote a message that the app left out: No approved route from write to nobody",
+        ),
+        (
+            "architect kept #3",
+            "The architect cannot close thread #3. Only its asker can, after an answer.",
+        ),
+        (
+            "write repeated #3",
+            "Step 2 sent message #3 twice. The app kept the first one.",
+        ),
+        (
+            "write repaired #3",
+            "Step 2 waits, so the app made question #3 one that needs an answer.",
+        ),
+        (
+            r#"write passed · 144065a1 · ["docs/faq.md", "b.md"]"#,
+            "Step 2 passed. It changed docs/faq.md, b.md.",
+        ),
+        (
+            "audit passed · 144065a1 · []",
+            "Step 5 passed. It changed no file.",
+        ),
+        (
+            "write · The design of write is done",
+            "Step 2 · The design of write is done",
+        ),
+        // A text of another form stays as it is.
+        ("Blocked nobody: No link", "Blocked nobody: No link"),
+        ("Interrupted turn. Replan.", "Interrupted turn. Replan."),
+        ("Done", "Done"),
+    ] {
+        assert_eq!(super::draw::spoken(event, &a.run.plan.proposal), text);
+    }
+    // The review of a live run lists each step in order with its report.
+    a.root = Some(PathBuf::from("fixture"));
+    a.run.approve(&a.run.digest())?;
+    a.run.summary = "Step 1 (design) is ready for human review".into();
+    let task = a.run.tasks.get_mut("design").unwrap();
+    task.evidence = "The template has each section.".into();
+    task.changed = vec!["template.md".into()];
+    task.result = "0ffb5d60".into();
+    a.view = View::Brief;
+    assert!(!scene(&a, 120, 36).contains("## Decisions and answers"));
+    let said = crate::demo::send("assemble", "k", Kind::Decision, "Use one file.", "", 0);
+    a.run.send("write", said)?;
+    let review = scene(&a, 120, 36);
+    for text in [
+        // The summary of the architect loses a job ID in brackets.
+        "Step 1 is ready for human review",
+        "## Step 1 · Define the brief template.",
+        "The template has each section.",
+        "Changed files: template.md",
+        "Result tree 0ffb5d60",
+        "## Step 6 · ",
+        "## Decisions and answers",
+        "- #1 · Use one file.",
+    ] {
+        assert!(review.contains(text), "{text}\n{review}");
+    }
     Ok(())
 }

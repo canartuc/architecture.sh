@@ -1,7 +1,7 @@
+  Markdown review brief · three architectures                                                 Options   Compare   Map
 
-  architecture.sh   /   Markdown review brief
-
-  1 2 3 Option   c Compare   g Map                                                            Claude Code recommends A
+  Choose one of three architectures.                                                                       Claude Code
+  Claude Code recommends A. Your choice asks for a plan. A plan still needs your approval.
 
   ╔═══════════════════════════════════╗  ╭───────────────────────────────────╮  ╭───────────────────────────────────╮
   ║ A  Template and checks            ║  │ B  One brief file                 │  │ C  Generated report               │
@@ -30,7 +30,7 @@
   ║                                   ║  │                                   │  │                                   │
   ╚═══════════════════════════════════╝  ╰───────────────────────────────────╯  ╰───────────────────────────────────╯
 
-   Claude Code  ·  option A selected  ·  not approved ────────────────────────────────────────────────────────────────
-  › /  change option A with a prompt   ·   Enter  plan option A
-  1–3 or ←/→ option   ↑/↓ scroll   c compare   g map   q leave
-
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ › Option A is selected. Press / to change it with a prompt, or Enter to plan it.                                 │
+  ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  ←/→ option   c compare   g map   / change   ↑/↓ scroll   Enter plan   q leave

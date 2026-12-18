@@ -191,11 +191,22 @@ class Project:
                 self.run("reply", key, "1", "again", ok=False)
                 self.run("continue", key)
                 r = self.state(key)
-            if case in ["ask", "escalate", "lead-asks", "ask-lead"]:
+            if case in ["ask", "escalate", "lead-asks", "ask-lead", "ask-soft"]:
                 assert (
                     r["messages"][0]["resolved"]
                     and r["messages"][1]["recipient_turn"] == 2
                 )
+            if case == "ask-soft":
+                # The step waited on a question that named no wanted answer.
+                # The app made it one that needs an answer, and said so.
+                wanted = r["messages"][0]["request"]["required"]
+                assert wanted == "An answer to this question.", wanted
+                said = [e for e in r["events"] if e.endswith("design repaired #1")]
+                assert len(said) == 1, r["events"]
+                # The architect named that thread to close in its summary.
+                # Only its asker closes it, and the summary is not lost.
+                kept = [e for e in r["events"] if e.endswith("architect kept #1")]
+                assert len(kept) == 1, r["events"]
             assert r["phase"] == "Ready", r["events"]
             assert r["tasks"]["inspect"]["source"] == r["tasks"]["write"]["result"]
             assert r["tasks"]["signoff"]["source"] == r["tasks"]["audit"]["result"]
@@ -216,6 +227,11 @@ class Project:
                 os.close(slave)
             if case in ["direct", "same", "reverse"]:
                 assert len(r["messages"]) == 2 and r["messages"][0]["resolved"]
+                # A reply that says a sent message again keeps the first one.
+                said = [e for e in r["events"] if e.endswith("assemble repeated #1")]
+                assert len(said) == (case == "same"), r["events"]
+                first = "Should empty exports include headers?"
+                assert r["messages"][0]["request"]["body"] == first
                 seq = [
                     json.loads(line)[2] for line in self.log.read_text().splitlines()
                 ]
@@ -247,6 +263,7 @@ if __name__ == "__main__":
                 "lead-asks",
                 "escalate",
                 "ask-lead",
+                "ask-soft",
             ]
         ):
             project.check(case, ["claude", "codex"][i % 2])

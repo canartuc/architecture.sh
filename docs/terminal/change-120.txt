@@ -1,36 +1,36 @@
- Proposed revision 2  ·  Unsaved  ·  Offline example · no AI
- g Architecture    o Order    d Changes    p Full plan    ↑/↓ select agent
+  Markdown review brief · revision 2 · not saved                                         Map   Order   Changes   Plan
 
-   ╭──────────────────────────────╮         ╭──────────────────────────────╮         ╭──────────────────────────────╮
-   │       1 Brief template       │sections │       2 Change summary       │Markdown │       3 Brief assembly       │
-   │            Design            │────────▶│           Analysis           │────────▶│           Delivery           │
-   │            claude            │         │        claude + codex        │         │            codex             │
-   ╰──────────────────────────────╯         ╰──────────────────────────────╯         ╰──────────────────────────────╯
-                                                                  ▲                                  │     links
-                                                                  └─────────────┐  feedback          │
-                                                                                │                    │
-                                                                                │                    │
-                                                                                └──────────────┐     ▼
-                                            ╔══════════════════════════════╗         ╭──────────────────────────────╮
-                                            ║          5 Handoff           ║verified │       4 Evidence check       │
-                                            ║            Review            ║◀━━━━━━━━│            Review            │
-                                            ║            claude            ║         │            codex             │
-                                            ╚══════════════════════════════╝         ╰──────────────────────────────╯
+  The offline example proposes revision 2. It is not saved.
+  Enter saves it. A saved revision needs your approval before a step starts.
 
-
-
-
-
- + Part handoff · Review / Handoff
- + Link evidence → handoff · verified
- ~ signoff · part   "evidence" → "handoff"
+    ╭─────────────────────────────╮         ╭─────────────────────────────╮         ╭─────────────────────────────╮
+    │       Brief template        │sections │       Change summary        │Markdown │       Brief assembly        │
+    │           step 1            │────────▶│         steps 2, 3          │────────▶│           step 4            │
+    │         ⏳ Waiting          │         │         ⏳ Waiting          │         │         ⏳ Waiting          │
+    ╰─────────────────────────────╯         ╰─────────────────────────────╯         ╰─────────────────────────────╯
+                                                                 ▲                                 │     links
+                                                                 └─────────────┐  feedback         │
+                                                                               │                   │
+                                                                               │                   │
+                                                                               └──────────────┐    ▼
+                                            ╔═════════════════════════════╗         ╭─────────────────────────────╮
+                                            ║           Handoff           ║verified │       Evidence check        │
+                                            ║           step 6            ║◀━━━━━━━━│           step 5            │
+                                            ║         ⏳ Waiting          ║         │         ⏳ Waiting          │
+                                            ╚═════════════════════════════╝         ╰─────────────────────────────╯
 
 
 
 
 
+  + Part · Review / Handoff — Present the verified brief for the final decision.
+  + Relationship · Evidence check → Handoff · verified
+  ~ Step 6 · part   Evidence check → Handoff
 
 
 
- Enter save revision    Esc edit request    J/K scroll    Tab switch view
- Saving requires fresh approval before execution.    Ctrl+P commands
+
+
+
+
+  Enter save   Esc change your request   ↑/↓ step   J/K scroll   Ctrl+P commands   Tab next view

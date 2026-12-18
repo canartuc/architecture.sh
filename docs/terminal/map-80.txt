@@ -1,24 +1,24 @@
- architecture.sh   /   Markdown review brief      DEMO · r1 · Running
+ Markdown review brief · revision 1              Board   Map   Plan   Messages
 
- g Architecture  o Order  p Plan  M Messages  ! Questions      1 open · !
+ One step needs your answer.
+ Each box is a part of the solution. An arrow is a relationship.
 
    ╭───────────────────────────╮               ╔═══════════════════════════╗
-   │     1 Brief template      │   sections    ║     2 Change summary      ║
-   │         ✅ Passed         │━━━━━━━━━━━━━━▶║       🙋 Needs you        ║
+   │      Brief template       │   sections    ║      Change summary       ║
+   │          ✅ Done          │━━━━━━━━━━━━━━▶║       🙋 Needs you        ║
    ╰───────────────────────────╯               ╚═══════════════════════════╝
                                                         ▲    ┃   Markdown
-                                        ┏━━feedback━━━━━┛    ┃
-                                        ┃                    ┃
-                       ┏━━━━━━━━━━━━━━━━┛                    ▼
+                       ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛    ▼
    ╭───────────────────────────╮               ╭───────────────────────────╮
-   │     4 Evidence check      │     links     │     3 Brief assembly      │
-   │      claude + codex       │◀──────────────│        🏃 Running         │
+   │      Evidence check       │     links     │      Brief assembly       │
+   │        ⏳ Waiting         │◀──────────────│        🏃 Working         │
    ╰───────────────────────────╯               ╰───────────────────────────╯
 
- Summarize changes in Markdown. · 💬 Waiting
- Scope SUMMARY.md   ·   Check Link the change
-  Claude Code  ·  Change summary / Build  ·  write  ·  offline  ·  turn 1 ─────
- › write asks  Should the summary compare against main or the last release?
- Enter to answer   →   type your reply   →   Enter to send
- Space step   ←/→ history   r reset   ↑/↓ agent   ! questions
- Ctrl+P commands   / prompt   ! questions   M messages   ? keys   q detach
+ Step 2 of 6 · Summarize changes in Markdown.
+ 🙋 Needs you · turn 1
+
+ ╭────────────────────────────────────────────────────────────────────────────╮
+ │ › Step 2 asks: Should the summary compare against main or the last         │
+ │   release?                                                                 │
+ ╰────────────────────────────────────────────────────────────────────────────╯
+ Enter answer   1–6 step   ↑/↓ step   Tab next view   ? all keys   q quit

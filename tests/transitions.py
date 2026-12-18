@@ -46,14 +46,20 @@ try:
     assert turn.returncode != 0 and time.monotonic() - asked < 5
     assert err.strip().endswith("Interrupted") and "imed out" not in err, err
     assert json.loads(p.run("list")) == []
-    for case in ["badwait", "sensitive", "mute", "pause-during", "sleep", "newhead"]:
+    cases = ["badwait", "nowait", "sensitive", "mute", "pause-during", "sleep", "newhead"]
+    for case in cases:
         p.env["FIXTURE"] = case
         p.log.write_text("")
         key = p.run("plan", "claude", "Control").strip()
-        if case in ["badwait", "sensitive", "mute"]:
+        if case in ["badwait", "nowait", "sensitive", "mute"]:
             p.approve(key)
             state = p.state(key)
             assert state["phase"] == "Blocked"
+            # A step that waits needs a question, and it must not write.
+            if case == "badwait":
+                assert "A step that waits must not write files." in state["events"][-1]
+            if case == "nowait":
+                assert "The step waits, but it asked no question." in state["events"][-1]
             # The gate names the one failure that the counts do not show.
             if case == "mute":
                 gate = "Evidence gate failed · reported passed with 1 of 1 check results"

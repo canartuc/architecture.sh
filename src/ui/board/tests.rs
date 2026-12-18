@@ -40,9 +40,11 @@ fn three_cards_show_each_option_and_the_selection() {
     let mut board = Board::new(sample().unwrap());
     let frame = scene(&board, 120, 34);
     for text in [
-        "architecture.sh   /   Markdown review brief",
-        "1 2 3 Option   c Compare   g Map",
-        "Claude Code recommends A",
+        "Markdown review brief · three architectures  ",
+        "Options   Compare   Map",
+        "Choose one of three architectures.",
+        "  Claude Code  \n",
+        "Claude Code recommends A. Your choice asks for a plan. A plan still needs your approval.",
         "║ A  Template and checks",
         "│ B  One brief file",
         "│ C  Generated report",
@@ -52,9 +54,8 @@ fn three_cards_show_each_option_and_the_selection() {
         "! A changed base makes the",
         "Stack  Markdown, JSON (new),",
         "Parts  4 new · 1 existing",
-        "option A selected  ·  not approved",
-        "› /  change option A with a prompt   ·   Enter  plan option A",
-        "1–3 or ←/→ option   ↑/↓ scroll   c compare   g map   q leave",
+        "› Option A is selected. Press / to change it with a prompt, or Enter to plan it.",
+        "←/→ option   c compare   g map   / change   ↑/↓ scroll   Enter plan   q leave",
     ] {
         assert!(frame.contains(text), "{text}\n{frame}");
     }
@@ -75,8 +76,13 @@ fn three_cards_show_each_option_and_the_selection() {
     // A narrow terminal shows the selected card alone. A small one says so.
     let narrow = scene(&board, 80, 24);
     assert!(narrow.contains("║ B  One brief file") && !narrow.contains("Generated report"));
-    assert!(scene(&board, 80, 20).contains("Enlarge the terminal to 60 × 21"));
-    assert!(scene(&board, 59, 30).contains("Enlarge the terminal"));
+    // It keeps the short end of the title and the keys that matter most.
+    assert!(narrow.contains("Markdown review brief · three architectures  "));
+    assert!(narrow.contains("Claude Code recommends A.  "));
+    let slim = scene(&board, 62, 24);
+    assert!(slim.contains("←/→ option   c compare   g map   Enter plan   q leave"));
+    assert!(scene(&board, 80, 20).contains("Resize to 60 × 21"));
+    assert!(scene(&board, 59, 30).contains("Resize to 60 × 21"));
     // A short card scrolls, and never past its last line.
     board.draft.select("A").unwrap();
     assert!(scene(&board, 80, 21).contains("A  Template and checks"));
@@ -85,8 +91,12 @@ fn three_cards_show_each_option_and_the_selection() {
     }
     let low = scene(&board, 80, 21);
     assert!(!low.contains("A  Template and checks") && low.contains("Parts  4 new · 1 existing"));
+    // The scroll stops at the end of the card, so one key goes back at once.
+    let end = board.scroll.get();
+    assert!(end < 20, "{end}");
     press(&mut board, KeyCode::Up);
-    assert_eq!(board.scroll, 78);
+    assert_eq!(board.scroll.get(), end - 2);
+    assert_ne!(scene(&board, 80, 21), low);
     assert_eq!(press(&mut board, KeyCode::Char('x')), Step::Stay);
 }
 #[test]
@@ -100,11 +110,25 @@ fn the_comparison_and_the_map_are_pages_of_the_same_screen() {
     assert!(frame.contains("| Effort | small"));
     assert!(frame.contains("Recommended: A. It gives fixed sections"));
     press(&mut board, KeyCode::Down);
-    assert_eq!(board.scroll, 2);
-    assert!(!scene(&board, 120, 34).contains("# Compare the options"));
+    assert_eq!(board.scroll.get(), 2);
+    // A text that fits the page does not scroll.
+    assert!(scene(&board, 120, 34).contains("# Compare the options"));
+    assert_eq!(board.scroll.get(), 0);
+    // A longer text scrolls, and it stops with its last row on the last row
+    // of the page. So one key goes back at once.
+    press(&mut board, KeyCode::Down);
+    assert!(!scene(&board, 80, 24).contains("# Compare the options"));
+    for _ in 0..60 {
+        press(&mut board, KeyCode::Down);
+    }
+    let low = scene(&board, 80, 24);
+    let end = board.scroll.get();
+    assert!(end < 60 && low.contains("Recommended: A."), "{end} {low}");
+    press(&mut board, KeyCode::Up);
+    assert_eq!(board.scroll.get(), end - 2);
     // The same key closes a page, and so does Esc.
     press(&mut board, KeyCode::Char('c'));
-    assert_eq!((board.page, board.scroll), (Page::Cards, 0));
+    assert_eq!((board.page, board.scroll.get()), (Page::Cards, 0));
     press(&mut board, KeyCode::Char('g'));
     assert_eq!(board.page, Page::Map);
     let frame = scene(&board, 120, 34);
@@ -115,7 +139,7 @@ fn the_comparison_and_the_map_are_pages_of_the_same_screen() {
         "sections",
         "A · Template and checks · effort small",
         "Parts · 4 new · 1 existing",
-        "1–3 or ←/→ option   ↑/↓ part   c compare   g cards   q leave",
+        "←/→ option   c compare   g options   / change   ↑/↓ part   Enter plan   q leave",
     ] {
         assert!(frame.contains(text), "{text}\n{frame}");
     }
@@ -172,24 +196,33 @@ fn a_prompt_and_a_choice_need_a_capital_y() {
     press(&mut board, KeyCode::Char('/'));
     press(&mut board, KeyCode::Enter);
     assert_eq!(board.mode, Mode::SendPrompt);
-    let ask = "Send this change for option A to Claude Code? It uses quota.   Y send   Esc edit";
-    assert!(scene(&board, 120, 34).contains(ask));
+    let frame = scene(&board, 120, 34);
+    for text in [
+        "Send this change for option A to Claude Code? It uses quota.",
+        "┏ Change option A · Claude Code ━",
+        "› Keep the index in memory.▏",
+        "Y send   Esc edit",
+    ] {
+        assert!(frame.contains(text), "{text}\n{frame}");
+    }
     // Any other key returns to the text. A small y is not a confirmation.
     assert_eq!(press(&mut board, KeyCode::Char('y')), Step::Stay);
     assert_eq!(board.mode, Mode::Prompt);
     press(&mut board, KeyCode::Enter);
     let step = press(&mut board, KeyCode::Char('Y'));
     assert_eq!(step, Step::Change("Keep the index in memory.".into()));
-    // A long prompt keeps its end and the cursor in view.
+    // A long prompt keeps its end and the cursor in view. Its box grows on
+    // a tall screen, and the first row of the text has the mark.
     board.mode = Mode::Prompt;
     board.entry = format!("{}END", "long ".repeat(40));
-    let frame = scene(&board, 80, 24);
-    assert!(
-        frame.contains("long END▏")
-            && !frame.contains(
-                "› long long long long long long long long long long long long long long long long"
-            )
-    );
+    let frame = scene(&board, 80, 21);
+    assert!(frame.contains("long END▏") && !frame.contains("› long"));
+    assert_eq!(frame.matches("┃ ").count(), 2);
+    let tall = scene(&board, 80, 40);
+    assert!(tall.contains("long END▏") && tall.contains("┃ › long long"));
+    assert_eq!(tall.matches("┃ ").count(), 6);
+    board.entry.clear();
+    assert!(scene(&board, 80, 24).contains("› ▏Describe the change, then press Enter"));
     board.entry = "x".repeat(4090);
     board.paste("1234567");
     assert_eq!(board.note, "Paste too long · a prompt holds 4096 bytes");
@@ -200,8 +233,14 @@ fn a_prompt_and_a_choice_need_a_capital_y() {
     board.mode = Mode::Browse;
     press(&mut board, KeyCode::Enter);
     assert_eq!(board.mode, Mode::SendChoice);
-    let ask = "Plan option A with Claude Code? It uses quota. Work still needs your approval.   Y plan   Esc back";
-    assert!(scene(&board, 120, 34).contains(ask));
+    let frame = scene(&board, 120, 34);
+    for text in [
+        "Plan option A with Claude Code? It uses quota. Work still needs your approval.",
+        "› Option A is selected.",
+        "Y plan   Esc back",
+    ] {
+        assert!(frame.contains(text), "{text}\n{frame}");
+    }
     assert_eq!(press(&mut board, KeyCode::Esc), Step::Stay);
     assert_eq!(board.mode, Mode::Browse);
     press(&mut board, KeyCode::Enter);
@@ -215,9 +254,9 @@ fn a_changed_option_says_what_the_prompt_changed() {
     for text in [
         "~ changed by your prompt",
         "- The file grows with each",
-        "·  1234 tokens",
+        "  Claude Code · 1234 tokens  \n",
         "? Which file name?   (+1 more in c Compare)",
-        "› /  answer or change option B with a prompt",
+        "› Option B is selected. Press / to answer or change it with a prompt, or Enter to plan it.",
     ] {
         assert!(frame.contains(text), "{text}\n{frame}");
     }

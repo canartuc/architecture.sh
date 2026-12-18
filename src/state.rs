@@ -66,6 +66,12 @@ pub struct Send {
     pub reply_to: u64,
     pub artifacts: Vec<String>,
 }
+/// A request as data, to compare two of them.
+fn json(r: &Send) -> Option<serde_json::Value> {
+    serde_json::to_value(r).ok()
+}
+/// The wanted answer of a question that a waiting step sent with none.
+pub const ANY_ANSWER: &str = "An answer to this question.";
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Message {
     pub id: u64,
@@ -385,20 +391,7 @@ impl Run {
                 !self.outstanding().any(|m| m.from == from),
                 "Already waiting for an answer"
             );
-            let mut cursor = r.to.clone();
-            let mut visited = BTreeSet::new();
-            while visited.insert(cursor.clone()) {
-                if cursor == from {
-                    unavailable = true;
-                    break;
-                }
-                if let Some(m) = self.outstanding().find(|m| m.from == cursor) {
-                    cursor = m.request.to.clone();
-                } else {
-                    break;
-                }
-            }
-            unavailable |= self.unavailable(from, &r.to);
+            unavailable = self.stuck(from, &r.to);
             self.tasks.get_mut(from).context("No active sender")?.status = Status::Waiting;
         }
         self.event(&format!("Message #{mid} {from} → {} · {:?}", r.to, r.kind));
@@ -421,6 +414,86 @@ impl Run {
             self.escalate(mid);
         }
         Ok(mid)
+    }
+    /// A question that its recipient cannot answer: the recipient waits for
+    /// the asker, directly or through others, or it cannot run.
+    fn stuck(&self, from: &str, to: &str) -> bool {
+        let mut cursor = to.to_string();
+        let mut visited = BTreeSet::new();
+        while visited.insert(cursor.clone()) {
+            if cursor == from {
+                return true;
+            }
+            match self.outstanding().find(|m| m.from == cursor) {
+                Some(m) => cursor = m.request.to.clone(),
+                None => break,
+            }
+        }
+        self.unavailable(from, to)
+    }
+    /// A message of a reply with the key of one that its sender sent before.
+    /// The first one counts, because it may be on its way. If the reply says
+    /// it in other words, the log says so. Says if the key was in use.
+    fn repeats(&mut self, from: &str, r: &Send) -> bool {
+        let same = |m: &&Message| m.from == from && m.request.key == r.key;
+        let Some(old) = self.messages.iter().find(same) else {
+            return false;
+        };
+        if json(&old.request) != json(r) {
+            self.event(&format!("{from} repeated #{}", old.id));
+        }
+        true
+    }
+    /// A step waits for one answer at a time, and only a new question makes
+    /// it wait. An earlier question of the sender closes if its answer came.
+    /// If not, or if the message is no new question, it goes out with no
+    /// wanted answer, and the log says so.
+    fn sequence(&mut self, from: &str, r: &mut Send) {
+        if r.required.is_empty() {
+            return;
+        }
+        let open = self.outstanding().find(|m| m.from == from).map(|m| m.id);
+        let new = r.kind == Kind::Question && r.reply_to == 0;
+        if !new || open.is_some_and(|thread| self.resolve(from, thread).is_err()) {
+            r.required.clear();
+            self.event(&format!("{from} eased a message"));
+        }
+    }
+    /// The messages of a reply. A reply uses quota, so a message with a
+    /// defect must not lose it: the message is repaired where one repair
+    /// exists, and left out where none does. The log says which.
+    pub fn post(&mut self, from: &str, messages: Vec<Send>) {
+        for mut r in messages {
+            if self.repeats(from, &r) {
+                continue;
+            }
+            self.sequence(from, &mut r);
+            if let Err(why) = self.send(from, r) {
+                self.event(&format!("{from} lost a message · {why}"));
+            }
+        }
+    }
+    /// A step that waits must wait for an answer. Its newest question of this
+    /// turn that names no wanted answer becomes the one that it waits for,
+    /// with the rules of each question that blocks. Says if there was one.
+    pub fn require(&mut self, from: &str) -> bool {
+        let turn = self.tasks.get(from).map_or(0, |t| t.turns);
+        let plain = |m: &&Message| {
+            let q = &m.request;
+            let new = q.kind == Kind::Question && q.reply_to == 0 && q.required.is_empty();
+            m.from == from && m.sender_turn == turn && new && !m.resolved
+        };
+        let Some(at) = self.messages.iter().rposition(|m| plain(&m)) else {
+            return false;
+        };
+        let (mid, to) = (self.messages[at].id, self.messages[at].request.to.clone());
+        let stuck = self.stuck(from, &to);
+        self.messages[at].request.required = ANY_ANSWER.into();
+        self.event(&format!("{from} repaired #{mid}"));
+        if stuck {
+            self.escalate(mid);
+        }
+        true
     }
     pub fn escalate(&mut self, thread: u64) {
         if let Some(m) = self
@@ -506,6 +579,16 @@ impl Run {
         m.resolved = true;
         self.event(&format!("{from} resolved #{thread}"));
         Ok(())
+    }
+    /// The threads that a reply closes. An entry that its sender cannot
+    /// close does nothing, and the log says so: a wrong number in a reply
+    /// must not lose the reply.
+    pub fn settle(&mut self, from: &str, threads: &[u64]) {
+        for &thread in threads {
+            if self.resolve(from, thread).is_err() {
+                self.event(&format!("{from} kept #{thread}"));
+            }
+        }
     }
     pub fn awaken(&mut self) {
         if !self.active() {

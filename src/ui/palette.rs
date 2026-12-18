@@ -102,7 +102,7 @@ impl Item {
         matches!(
             (self.group, self.action),
             (_, Action::Key(KeyCode::Char('x' | 'w' | 'r' | 'D' | 'P')))
-                | ("Review", Action::Key(KeyCode::Char('n')))
+                | ("Approval", Action::Key(KeyCode::Char('n')))
                 | ("Agent/Skills", Action::Key(KeyCode::Char('d')))
         )
     }
@@ -170,13 +170,13 @@ impl Scope<'_> {
                 add("Architect", "Cycle reasoning effort", F(3));
             }
             Self::Revision => {
-                add("Preview", "Proposed architecture map", Char('g'));
-                add("Preview", "Proposed execution order", Char('o'));
-                add("Preview", "Proposed plan", Char('p'));
-                add("Preview", "Review changes", Char('d'));
-                add("Preview", "Next assignment", Down);
-                add("Preview", "Previous assignment", Up);
-                add("Preview", "Edit request", Esc);
+                add("Preview", "Map of the proposal", Char('g'));
+                add("Preview", "Order of the proposal", Char('o'));
+                add("Preview", "Plan of the proposal", Char('p'));
+                add("Preview", "Changes of the proposal", Char('d'));
+                add("Preview", "Next step", Down);
+                add("Preview", "Previous step", Up);
+                add("Preview", "Change your request", Esc);
             }
             Self::Dashboard(app) if self.browsing() => {
                 let phase = app.run.phase;
@@ -184,90 +184,97 @@ impl Scope<'_> {
                 let live = !app.archived && !app.demo();
                 if !app.archived {
                     if app.planning_questions() || app.focused_question().is_some() {
-                        add("Agent", "Answer question", Enter);
+                        add("Agent", "Answer the question", Enter);
                     }
                     if app.demo() || phase == Phase::Running {
-                        add("Agent", "Prompt selected agent", Char('/'));
+                        add("Agent", "Write to the selected agent", Char('/'));
                     }
                 }
                 if live {
-                    add("Agent", "Resume CLI in foreground", Char('t'));
+                    add("Agent", "Open the session in its CLI", Char('t'));
                 }
                 if editing {
                     add("Agent/Settings", "Switch CLI", Char('c'));
                     add("Agent/Settings", "Cycle model", Char('m'));
                     add("Agent/Settings", "Cycle reasoning effort", Char('e'));
                 }
-                add("Agent/Skills", "Manage skills", Char('s'));
+                add("Agent/Skills", "Skills of the selected step", Char('s'));
                 if app.view == View::Skills && editing {
-                    add("Agent/Skills", "Enable or disable skill", Char(' '));
+                    add("Agent/Skills", "Turn the skill on or off", Char(' '));
                     add("Agent/Skills", "Add custom skill", Char('+'));
                     add("Agent/Skills", "Remove custom skill", Char('d'));
                 }
                 if !app.archived && phase != Phase::Running {
-                    add("Flow", "Revise with AI prompt", Char('R'));
+                    add("Plan", "Change the plan with a prompt", Char('R'));
                     if !app.demo() {
-                        add("Flow", "Edit plan JSON manually", Char('E'));
+                        add("Plan", "Edit the plan as JSON", Char('E'));
                     }
-                    add("Flow/Template", "Edit Markdown template", Char('T'));
+                    add("Plan/Template", "Edit the template", Char('T'));
                     if !app.demo() {
-                        add("Flow/Template", "Use project template", Char('P'));
+                        add("Plan/Template", "Use the project template", Char('P'));
                     }
-                    add("Flow/Template", "Restore default template", Char('D'));
+                    add("Plan/Template", "Use the default template", Char('D'));
                 }
                 if editing {
-                    add("Review", "Review for approval", Char('a'));
-                    add("Review", "Decline plan", Char('n'));
+                    add("Approval", "Read and approve the plan", Char('a'));
+                    add("Approval", "Decline the plan", Char('n'));
                 }
                 if live {
                     if phase == Phase::Running {
-                        add("Run", "Pause dispatch", Char('z'));
+                        add("Run", "Pause", Char('z'));
                     }
                     if matches!(phase, Phase::Running | Phase::Paused) {
-                        add("Run", "Continue approved run", Char('w'));
+                        add("Run", "Continue", Char('w'));
                     }
                     if matches!(phase, Phase::Running | Phase::Paused | Phase::Blocked) {
-                        add("Run", "Cancel run", Char('x'));
+                        add("Run", "Cancel", Char('x'));
                     }
                 } else if !app.archived {
                     if app.view != View::Skills && phase == Phase::Running {
-                        add("Demo", "Step simulation", Char(' '));
+                        add("Demo", "Next demo step", Char(' '));
                     }
-                    add("Demo", "Reset demo", Char('r'));
+                    add("Demo", "Reset the demo", Char('r'));
                 }
-                add("View", "Architecture map", Char('g'));
-                add("View", "Execution order and dependencies", Char('o'));
+                add("View", "Board", Esc);
+                add("View", "Map of the parts", Char('g'));
+                add("View", "Order of the steps", Char('o'));
                 add("View", "Plan", Char('p'));
-                add("View", "Markdown brief", Char('v'));
+                add("View", "Review as Markdown", Char('v'));
                 if app.view != View::Skills {
-                    add("View", "Diff and changes", Char('d'));
+                    add("View", "Patch", Char('d'));
                 }
-                add("View", "Activity and events", Char('l'));
-                add("View", "Human questions", Char('!'));
+                add("View", "Activity", Char('l'));
+                add("View", "Questions for you", Char('!'));
                 add("View/Messages", "Messages", Char('M'));
                 if app.view == View::Messages {
-                    add("View/Messages", "Filter messages", Char('F'));
-                    add("View/Messages", "Toggle unresolved only", Char('u'));
+                    add("View/Messages", "Filter the messages", Char('F'));
+                    add("View/Messages", "Open threads only", Char('u'));
                     if live {
-                        add("View/Messages", "Hold or release delivery", Char('h'));
+                        add("View/Messages", "Hold or release a delivery", Char('h'));
                     }
                 }
-                add("Navigate", "Previous selection", Up);
-                add("Navigate", "Next selection", Down);
-                add("Navigate", "Scroll up", Char('K'));
-                add("Navigate", "Scroll down", Char('J'));
+                if app.view == View::Board {
+                    add("Navigate", "Scroll the cards up", Up);
+                    add("Navigate", "Scroll the cards down", Down);
+                    add("Navigate", "Previous step", Char('k'));
+                    add("Navigate", "Next step", Char('j'));
+                } else {
+                    add("Navigate", "Previous selection", Up);
+                    add("Navigate", "Next selection", Down);
+                }
+                add("Navigate", "Scroll the text up", Char('K'));
+                add("Navigate", "Scroll the text down", Char('J'));
                 add("Navigate/History", "Go back", Left);
                 add("Navigate/History", "Go forward", Right);
                 add("Navigate/Select", "Architect", Char('0'));
-                for (i, part) in app.run.plan.proposal.parts.iter().take(9).enumerate() {
-                    add(
-                        "Navigate/Select",
-                        &part.name,
-                        Char((b'1' + i as u8) as char),
-                    );
+                // A step of two digits has no single key. Its number is typed.
+                for step in lanes::steps(app).iter().take(9) {
+                    let label = format!("Step {} · {}", step.number, clean(&step.job.task));
+                    let digit = char::from_digit(step.number as u32, 10).unwrap();
+                    add("Navigate/Select", &label, Char(digit));
                 }
-                add("Help", "Keyboard shortcuts", Char('?'));
-                add("Project", "Detach", Char('q'));
+                add("Help", "All keys", Char('?'));
+                add("Project", "Leave the screen", Char('q'));
             }
             Self::Dashboard(_) => {}
         }

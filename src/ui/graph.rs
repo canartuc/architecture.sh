@@ -20,61 +20,55 @@ fn network(r: &Run, who: &str, order: bool) -> (Vec<Node>, Vec<Link>) {
     let p = &r.plan.proposal;
     let mut nodes = vec![];
     let mut links = vec![];
+    // The steps in the order of the work. A box shows the number of its step.
+    let steps: Vec<&Job> = p.sequence().into_iter().map(|i| &p.jobs[i]).collect();
+    let number = |id: &str| steps.iter().position(|j| j.id == id).unwrap();
+    // A question for the human counts while the run can take the answer.
+    let live = matches!(r.phase, Phase::Running | Phase::Paused);
+    let asks = |id: &str| live && r.outstanding().any(|m| r.needs_human(m) && m.from == id);
     if order {
-        for j in &p.jobs {
+        for (i, j) in steps.iter().enumerate() {
             nodes.push(Node {
                 key: j.id.clone(),
-                title: j.id.clone(),
+                title: format!("Step {}", i + 1),
                 detail: format!("{} · {}", j.role, j.cli),
-                state: format!("{:?}", r.tasks[&j.id].status),
+                state: lanes::word(r.tasks[&j.id].status, asks(&j.id)).into(),
                 selected: who == j.id,
             });
         }
-        for (i, j) in p.jobs.iter().enumerate() {
+        for (i, j) in steps.iter().enumerate() {
             for need in &j.needs {
-                let from = p.jobs.iter().position(|v| v.id == *need).unwrap();
                 links.push(Link {
-                    from,
+                    from: number(need),
                     to: i,
-                    text: "prerequisite".into(),
+                    text: "in this order".into(),
                 });
             }
         }
     } else {
-        for (i, part) in p.parts.iter().enumerate() {
+        for part in &p.parts {
             let assignments: Vec<_> = p.jobs.iter().filter(|j| j.part == part.id).collect();
-            let states: Vec<_> = assignments.iter().map(|j| r.tasks[&j.id].status).collect();
-            let state = if states.iter().all(|s| *s == Status::Passed) {
-                "Passed".into()
-            } else if matches!(r.phase, Phase::Running | Phase::Paused)
-                && r.outstanding()
-                    .any(|m| r.needs_human(m) && assignments.iter().any(|j| j.id == m.from))
-            {
-                "Needs you".into()
-            } else if let Some(s) = [
-                Status::Failed,
-                Status::Unknown,
-                Status::Waiting,
-                Status::Running,
-            ]
-            .into_iter()
-            .find(|s| states.contains(s))
-            {
-                format!("{s:?}")
-            } else {
-                assignments
-                    .iter()
-                    .map(|j| j.cli.bin())
-                    .collect::<std::collections::BTreeSet<_>>()
-                    .into_iter()
-                    .collect::<Vec<_>>()
-                    .join(" + ")
+            let mut places: Vec<usize> = assignments.iter().map(|j| number(&j.id) + 1).collect();
+            places.sort_unstable();
+            let places: Vec<String> = places.iter().map(usize::to_string).collect();
+            let unit = if places.len() == 1 { "step" } else { "steps" };
+            // A part shows the state of its steps that needs the most care.
+            let words: Vec<&str> = assignments
+                .iter()
+                .map(|j| lanes::word(r.tasks[&j.id].status, asks(&j.id)))
+                .collect();
+            let rank = ["Needs you", "Failed", "Unknown", "Asking", "Working"];
+            let first = rank.into_iter().find(|w| words.contains(w));
+            let state = match first {
+                _ if words.iter().all(|w| *w == "Done") => "Done",
+                Some(word) => word,
+                None => "Waiting",
             };
             nodes.push(Node {
                 key: part.id.clone(),
-                title: format!("{} {}", i + 1, part.name),
-                detail: part.slice.clone(),
-                state,
+                title: part.name.clone(),
+                detail: format!("{unit} {}", places.join(", ")),
+                state: state.into(),
                 selected: assignments.iter().any(|j| j.id == who),
             });
         }
@@ -421,10 +415,11 @@ fn render(
             center(f, row(2), &n.detail, dim());
         }
         let state = match n.state.as_str() {
-            "Passed" | "new" => good(),
-            "Running" => accent(),
-            "Needs you" | "Waiting" | "changed" => highlight(),
+            "Done" | "new" => good(),
+            "Working" => accent(),
+            "Needs you" | "Asking" | "changed" => highlight(),
             "Failed" | "Unknown" => bad(),
+            "Waiting" => dim(),
             _ => draw::links(),
         };
         center(f, row(bh - 2), &draw::marked(&n.state, beat), state);
@@ -441,16 +436,6 @@ fn render(
                 last,
                 nodes.len()
             ),
-            dim(),
-        );
-    }
-    if order {
-        put(
-            f,
-            area.right() - 27,
-            area.y - 1,
-            27,
-            "Prerequisite → dependent",
             dim(),
         );
     }

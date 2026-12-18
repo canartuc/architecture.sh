@@ -1,0 +1,24 @@
+ Markdown review brief · revision 1              Board   Map   Plan   Messages
+
+ One step needs your answer.
+ A boxed number is the place of a step in the order.
+
+Waiting     3 steps Working      1 step Needs you    1 step Done         1 step
+─────────────────── ─────────────────── ─────────────────── ───────────────────
+╭─────────────────╮ ╭─────────────────╮ ┏━━━━━━━━━━━━━━━━━┓ ╭─────────────────╮▲
+│  3  Compare the │ │  4  Assemble    │ ┃  2  Summarize   ┃ │  1  Define the  │█
+│ claims to the s…│ │ the review brief│ ┃ changes in Mark…┃ │ brief template  │█
+│ Codex           │ │ Codex           │ ┃ Claude Code     ┃ │ Claude Code     │█
+│ after step 2    │ │ 🏃 turn 1       │ ┃ SUMMARY.md      ┃ │ ✅ checks passed│█
+╰─────────────────╯ ╰─────────────────╯ ┃ ─────────────── ┃ ╰─────────────────╯█
+╭─────────────────╮                     ┃ Should the      ┃                    ░
+│  5  Check for   │                     ┃ summary compare ┃                    ░
+│ sensitive conte…│                     ┃ against main o… ┃                    ░
+│ Codex           │                     ┗━━━━━━━━━━━━━━━━━┛                    ░
+│ after steps 3, 4│                                                            ▼
+
+ ╭────────────────────────────────────────────────────────────────────────────╮
+ │ › Step 2 asks: Should the summary compare against main or the last         │
+ │   release?                                                                 │
+ ╰────────────────────────────────────────────────────────────────────────────╯
+ Enter answer   1–6 step   ↑/↓ scroll   Tab next view   ? all keys   q quit

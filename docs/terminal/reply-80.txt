@@ -1,24 +1,24 @@
- architecture.sh   /   Markdown review brief      DEMO · r1 · Running
+ Markdown review bri… · revision 1   Board   Map   Plan   Messages   Questions
 
- g Architecture  o Order  p Plan  M Messages  ! Questions      1 open · !
+ One step needs your answer.
+ The questions that wait for your answer.
 
- Question #3   ·   Claude Code   ·   write
+ Question from step 2 · Claude Code
 
  Should the summary compare against main or the last release?
 
- Requested answer   Comparison base
+ Wanted answer: Comparison base
 
- Evidence   None
-
-
+ Files: none
 
 
 
 
 
 
-  Reply to write · question #3 · Enter to send ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
- › ▏Type your answer here
- Your reply will be attached to this question.
- Enter send answer   Esc keep draft   Ctrl-U clear   ↑/↓ read question
- ←/→ move cursor   Ctrl+A start   Ctrl+E end   Ctrl+P commands
+
+
+ ┏ Your answer to step 2 · question #3 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+ ┃ › ▏Type your answer, then press Enter                                      ┃
+ ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+ Enter send   Esc keep the draft   ↑/↓ read the question   Ctrl+U clear

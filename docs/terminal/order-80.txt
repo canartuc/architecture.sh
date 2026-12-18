@@ -1,24 +1,24 @@
- architecture.sh   /   Markdown review brief      DEMO · r1 · Running
+ Markdown review brief · revision 1      Board   Map   Plan   Messages   Order
 
- g Architecture  o Order  p Plan  M Messages  ! Questions
-                                                    Prerequisite → dependent
+ One step is working.
+ An arrow goes from a step to the step that waits for it.
+
     ╭────────────────╮         ╭────────────────╮         ╭────────────────╮
-    │     design     │         │     write      │         │    inspect     │
-    │   ✅ Passed    │────────▶│   ⏳ Pending   │────────▶│   ⏳ Pending   │
+    │     Step 1     │         │     Step 2     │         │     Step 3     │
+    │    ✅ Done     │────────▶│   ⏳ Waiting   │────────▶│   ⏳ Waiting   │
     ╰────────────────╯         ╰────────────────╯         ╰────────────────╯
-             │                                       ┏━━━━━━━━━━┛
-             │                                       ┃
-             │                             ┏━━━━━━━━━┛
+             ┃                                       ┌──────────┘
+             ┃                             ┌─────────┘
              ▼                             ▼
-    ╭────────────────╮         ╔════════════════╗         ╭────────────────╮
-    │    assemble    │         ║     audit      ║         │    signoff     │
-    │   🏃 Running   │━━━━━━━━▶║   ⏳ Pending   ║━━━━━━━━▶│   ⏳ Pending   │
-    ╰────────────────╯         ╚════════════════╝         ╰────────────────╯
+    ╔════════════════╗         ╭────────────────╮         ╭────────────────╮
+    ║     Step 4     ║         │     Step 5     │         │     Step 6     │
+    ║   🏃 Working   ║━━━━━━━━▶│   ⏳ Waiting   │────────▶│   ⏳ Waiting   │
+    ╚════════════════╝         ╰────────────────╯         ╰────────────────╯
 
- Check for sensitive content. · ⏳ Pending
- Waiting for Change summary / Review, Brief assembly / Build
-  Codex  ·  Evidence check / Security  ·  audit  ·  offline  ·  turn 0 ────────
- › Press / to prompt this agent
- Message #4 human → write · Answer
- Space step   ←/→ history   r reset   ↑/↓ agent   ! questions
- Ctrl+P commands   / prompt   ! questions   M messages   ? keys   q detach
+ Step 4 of 6 · Assemble the review brief.
+ 🏃 Working · turn 1
+
+ ╭────────────────────────────────────────────────────────────────────────────╮
+ │ › Press / to write to step 4 · Codex                                       │
+ ╰────────────────────────────────────────────────────────────────────────────╯
+ Space next demo step   r reset   1–6 step   ↑/↓ step   ? all keys   q quit

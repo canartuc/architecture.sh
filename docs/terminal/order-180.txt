@@ -1,50 +1,50 @@
- architecture.sh   /   Markdown review brief                                                                                                          DEMO · r1 · Running
+  Markdown review brief · revision 1 · offline demo                                                                                         Board   Map   Plan   Messages   Order
 
- ARCHITECT                      │ g Architecture  o Order  p Plan  M Messages  ! Questions
-   Claude Code                  │                                                                                                                       Prerequisite → dependent
-                                │          ╭──────────────────────────────────╮         ╭──────────────────────────────────╮         ╭──────────────────────────────────╮
-   DESIGN                       │          │              design              │         │              write               │         │             inspect              │
-   Brief template               │          │       Design · Claude Code       │────────▶│       Build · Claude Code        │────────▶│          Review · Codex          │
-    Design    claude ✅ Passed  │          │            ✅ Passed             │         │            ⏳ Pending            │         │            ⏳ Pending            │
-   ANALYSIS                     │          ╰──────────────────────────────────╯         ╰──────────────────────────────────╯         ╰──────────────────────────────────╯
-   Change summary               │                            │                                                                  ┏━━━━━━━━━━━━━━━━┛
-    Build     claude ⏳ Pending │                            │                                                                  ┃
-    Review    codex  ⏳ Pending │                            │                                                                  ┃
-   DELIVERY                     │                            │                                                  ┏━━━━━━━━━━━━━━━┛
-   Brief assembly               │                            ▼                                                  ▼
-    Build     codex  🏃 Running │          ╭──────────────────────────────────╮         ╔══════════════════════════════════╗         ╭──────────────────────────────────╮
-   REVIEW                       │          │             assemble             │         ║              audit               ║         │             signoff              │
-   Evidence check               │          │          Build · Codex           │━━━━━━━━▶║         Security · Codex         ║━━━━━━━━▶│      Sign-off · Claude Code      │
-    Security  codex  ⏳ Pending │          │            🏃 Running            │         ║            ⏳ Pending            ║         │            ⏳ Pending            │
-    Sign-off  claude ⏳ Pending │          ╰──────────────────────────────────╯         ╚══════════════════════════════════╝         ╰──────────────────────────────────╯
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │ Check for sensitive content. · ⏳ Pending
-                                │ Waiting for Change summary / Review, Brief assembly / Build
-                                │ Scope REVIEW.md, SUMMARY.md   ·   Check No secrets
-                                │ Skills Release It!, Tracer Bullets
-                                │ Requested Codex / default / default   ·   Reported unknown
-                                │ inspect → audit   ·   prerequisite
-                                │ assemble → audit   ·   prerequisite
-                                │ audit → signoff   ·   prerequisite
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-  Codex  ·  Evidence check / Security  ·  audit  ·  offline  ·  turn 0 ────────────────────────────────────────────────────────────────────────────────────────────────────────────
- › Press / to prompt this agent
- Message #4 human → write · Answer
- Space step   ←/→ history   r reset   ↑/↓ agent   ! questions
- Ctrl+P commands   / prompt   ! questions   M messages   ? keys   q detach
+  One step is working.
+  An arrow goes from a step to the step that waits for it.
+
+                           ╭──────────────────────────────────╮         ╭──────────────────────────────────╮         ╭──────────────────────────────────╮
+                           │              Step 1              │         │              Step 2              │         │              Step 3              │
+                           │       Design · Claude Code       │────────▶│       Build · Claude Code        │────────▶│          Review · Codex          │
+                           │             ✅ Done              │         │            ⏳ Waiting            │         │            ⏳ Waiting            │
+                           ╰──────────────────────────────────╯         ╰──────────────────────────────────╯         ╰──────────────────────────────────╯
+                                             ┃                                                                  ┌────────────────┘
+                                             ┃                                                                  │
+                                             ┃                                                                  │
+                                             ┃                                                  ┌───────────────┘
+                                             ▼                                                  ▼
+                           ╔══════════════════════════════════╗         ╭──────────────────────────────────╮         ╭──────────────────────────────────╮
+                           ║              Step 4              ║         │              Step 5              │         │              Step 6              │
+                           ║          Build · Codex           ║━━━━━━━━▶│         Security · Codex         │────────▶│      Sign-off · Claude Code      │
+                           ║            🏃 Working            ║         │            ⏳ Waiting            │         │            ⏳ Waiting            │
+                           ╚══════════════════════════════════╝         ╰──────────────────────────────────╯         ╰──────────────────────────────────╯
+
+
+
+
+
+  Step 4 of 6 · Assemble the review brief.
+  🏃 Working · turn 1
+  Writes REVIEW.md   ·   Checks: Open tasks listed
+  Skills: Release It!, Tracer Bullets
+  Asked for Codex / default / default   ·   Provider reported unknown
+  Step 1 → Step 4   ·   in this order
+  Step 4 → Step 5   ·   in this order
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ › Press / to write to step 4 · Codex                                                                                                                                         │
+  ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  Space next demo step   r reset   1–6 step   ↑/↓ step   Tab next view   Ctrl+P commands   ? all keys   q quit

@@ -3,7 +3,6 @@
 // what the human confirmed.
 use super::*;
 use crate::options::{Alternative, Draft, IDS, wrap};
-use unicode_width::UnicodeWidthChar;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Page {
@@ -32,22 +31,9 @@ pub(super) struct Board {
     pub mode: Mode,
     pub entry: String,
     pub note: String,
-    pub scroll: u16,
+    /// How far the text is scrolled. The drawing keeps it in range.
+    pub scroll: Cell<u16>,
     pub focus: usize,
-}
-/// The end of a text that fits a width, so that a cursor stays in view.
-fn tail(text: &str, width: usize) -> &str {
-    let mut used = 0;
-    let start = text
-        .char_indices()
-        .rev()
-        .take_while(|(_, c)| {
-            used += c.width().unwrap_or(0);
-            used <= width
-        })
-        .last()
-        .map_or(text.len(), |(i, _)| i);
-    &text[start..]
 }
 /// The lines of one option for a card of a width.
 fn card(option: &Alternative, draft: &Draft, width: usize) -> Vec<(String, Style)> {
@@ -110,12 +96,12 @@ impl Board {
     pub fn new(draft: Draft) -> Self {
         Self {
             // What the app cut from the last reply.
-            note: draft.notes.join(" · "),
+            note: draft.notes.iter().map(|note| format!("{note}. ")).collect(),
             draft,
             page: Page::Cards,
             mode: Mode::Browse,
             entry: String::new(),
-            scroll: 0,
+            scroll: Cell::new(0),
             focus: 0,
         }
     }
@@ -126,7 +112,7 @@ impl Board {
     }
     fn open(&mut self, page: Page) {
         self.page = if self.page == page { Page::Cards } else { page };
-        self.scroll = 0;
+        self.scroll.set(0);
     }
     pub fn paste(&mut self, text: &str) {
         if self.mode != Mode::Prompt {
@@ -179,8 +165,8 @@ impl Board {
             (_, KeyCode::Down) if self.page == Page::Map => {
                 self.focus = (self.focus + 1).min(self.draft.current().parts.len() - 1);
             }
-            (_, KeyCode::Up) => self.scroll = self.scroll.saturating_sub(2),
-            (_, KeyCode::Down) => self.scroll = self.scroll.saturating_add(2),
+            (_, KeyCode::Up) => self.scroll.set(self.scroll.get().saturating_sub(2)),
+            (_, KeyCode::Down) => self.scroll.set(self.scroll.get().saturating_add(2)),
             _ => {}
         }
         Step::Stay
@@ -196,41 +182,104 @@ impl Board {
         text
     }
     pub fn draw(&self, f: &mut Frame) {
-        let a = f.area();
-        let w = a.width.saturating_sub(4);
-        // The map of an option needs eight rows above its text.
-        if a.height < 21 || w < 56 {
-            put(f, 0, 0, a.width, "Enlarge the terminal to 60 × 21", bold());
-            return;
-        }
         let draft = &self.draft;
         let chosen = draft.current();
         let cli = draft.architect.cli;
-        put(
-            f,
-            2,
-            1,
-            w,
-            &format!("architecture.sh   /   {}", draft.feature),
-            accent(),
-        );
-        let tab = |on: bool| if on { highlight() } else { bold() };
-        put(f, 2, 3, 14, "1 2 3 Option", tab(self.page == Page::Cards));
-        put(f, 17, 3, 9, "c Compare", tab(self.page == Page::Compare));
-        put(f, 29, 3, 5, "g Map", tab(self.page == Page::Map));
-        let advice = format!("{cli} recommends {}", draft.choices.recommended);
-        let x = 2 + w.saturating_sub(advice.width() as u16);
-        put(f, x.max(37), 3, w, &advice, good());
+        let id = &chosen.id;
+        // The name alone says enough while the model and the effort are not set.
+        let who = draft.architect.label();
+        let who = who.strip_suffix(" / default / default").unwrap_or(&who);
+        let mut aside = who.to_string();
+        if draft.tokens > 0 {
+            aside += &format!(" · {} tokens", draft.tokens);
+        }
+        let advice = format!("{cli} recommends {}.", draft.choices.recommended);
+        let subline = if f.area().width >= 100 {
+            format!("{advice} Your choice asks for a plan. A plan still needs your approval.")
+        } else {
+            advice
+        };
         let asked = &draft.choices.questions;
-        let end = a.height - 5 - u16::from(!asked.is_empty());
+        // A prompt is also the way to answer a question of the architect.
+        let ask = if asked.is_empty() { "" } else { "answer or " };
+        let hint = format!(
+            "Option {id} is selected. Press / to {ask}change it with a prompt, or Enter to plan it."
+        );
+        let title = format!("Change option {id} · {cli}");
+        let typed = format!("{}▏", self.entry);
+        let send = format!("Send this change for option {id} to {cli}? It uses quota.");
+        let plan =
+            format!("Plan option {id} with {cli}? It uses quota. Work still needs your approval.");
+        let (note, entry) = match self.mode {
+            Mode::Browse => (self.note.as_str(), ("", hint.as_str(), dim())),
+            Mode::Prompt if self.entry.is_empty() => (
+                self.note.as_str(),
+                (
+                    title.as_str(),
+                    "▏Describe the change, then press Enter",
+                    dim(),
+                ),
+            ),
+            Mode::Prompt => (self.note.as_str(), (title.as_str(), typed.as_str(), bold())),
+            Mode::SendPrompt => (send.as_str(), (title.as_str(), typed.as_str(), bold())),
+            Mode::SendChoice => (plan.as_str(), ("", hint.as_str(), dim())),
+        };
+        let keys: &[(&str, &str)] = match self.mode {
+            Mode::Prompt => &[
+                ("Enter", "confirm"),
+                ("Esc", "keep the draft"),
+                ("Ctrl+U", "clear"),
+            ],
+            Mode::SendPrompt => &[("Y", "send"), ("Esc", "edit")],
+            Mode::SendChoice => &[("Y", "plan"), ("Esc", "back")],
+            Mode::Browse if self.page == Page::Map => &[
+                ("←/→", "option"),
+                ("c", "compare"),
+                ("g", "options"),
+                ("/", "change"),
+                ("↑/↓", "part"),
+                ("Enter", "plan"),
+                ("q", "leave"),
+            ],
+            Mode::Browse => &[
+                ("←/→", "option"),
+                ("c", "compare"),
+                ("g", "map"),
+                ("/", "change"),
+                ("↑/↓", "scroll"),
+                ("Enter", "plan"),
+                ("q", "leave"),
+            ],
+        };
+        let mut body = Sheet {
+            name: &draft.feature,
+            ends: [" · three architectures", ""],
+            tabs: &[
+                ("Options", self.page == Page::Cards),
+                ("Compare", self.page == Page::Compare),
+                ("Map", self.page == Page::Map),
+            ],
+            headline: "Choose one of three architectures.",
+            aside: &aside,
+            subline: &subline,
+            note,
+            entry: Some(entry),
+            keys,
+        }
+        .draw(f);
+        if body.height == 0 {
+            return;
+        }
+        let w = body.width;
         if let Some(question) = asked.first() {
             let more = match asked.len() {
                 1 => String::new(),
                 n => format!("   (+{} more in c Compare)", n - 1),
             };
-            put(f, 2, end, w, &format!("? {question}{more}"), highlight());
+            body.height -= 1;
+            let text = format!("? {question}{more}");
+            put(f, body.x, body.bottom(), w, &text, highlight());
         }
-        let body = Rect::new(2, 5, w, end - 5);
         match self.page {
             Page::Compare => {
                 let mut text = draft.choices.markdown(&draft.feature, Some(w as usize));
@@ -238,16 +287,17 @@ impl Board {
                     text += if i == 0 { "\n## Questions\n" } else { "" };
                     text += &format!("- {question}\n");
                 }
-                panel(f, body, &text, self.scroll);
+                panel(f, body, &text, &self.scroll);
             }
             Page::Map => {
+                // The map of an option needs eight rows above its text.
                 let text = self.detail();
                 let rows: usize = text.lines().map(|l| wrap(l, w as usize).len()).sum();
-                let lines = (rows as u16 + 1).min(body.height - 10);
-                let map = Rect::new(2, 6, w, body.height - lines - 2);
+                let lines = (rows as u16 + 1).min(body.height.saturating_sub(10));
+                let map = Rect::new(body.x, body.y + 1, w, body.height - lines - 2);
                 graph::sketch(f, chosen, self.focus, map);
-                let below = Rect::new(2, body.bottom() - lines, w, lines);
-                panel(f, below, &text, 0);
+                let below = Rect::new(body.x, body.bottom() - lines, w, lines);
+                panel(f, below, &text, &Cell::new(0));
             }
             Page::Cards => {
                 // Three cards need room. A narrow terminal shows the selected one.
@@ -258,9 +308,10 @@ impl Board {
                 };
                 let count = shown.len() as u16;
                 let cw = (w - 2 * (count - 1)) / count;
+                let mut deepest = 0;
                 for (i, option) in shown.into_iter().enumerate() {
                     let on = option.id == draft.selected;
-                    let rect = Rect::new(2 + i as u16 * (cw + 2), 5, cw, body.height);
+                    let rect = Rect::new(body.x + i as u16 * (cw + 2), body.y, cw, body.height);
                     let border = if on {
                         BorderType::Double
                     } else {
@@ -276,58 +327,16 @@ impl Board {
                     );
                     let lines = card(option, draft, cw as usize - 4);
                     let rows = rect.height as usize - 2;
-                    let skip = (self.scroll as usize).min(lines.len().saturating_sub(rows));
+                    let skip = (self.scroll.get() as usize).min(lines.len().saturating_sub(rows));
+                    deepest = deepest.max(skip);
                     for (n, (text, style)) in lines.iter().skip(skip).take(rows).enumerate() {
                         put(f, rect.x + 2, rect.y + 1 + n as u16, cw - 4, text, *style);
                     }
                 }
+                // The longest card sets how far the cards scroll.
+                self.scroll.set(deepest as u16);
             }
         }
-        // The name alone says enough while the model and the effort are not set.
-        let who = draft.architect.label();
-        let who = who.strip_suffix(" / default / default").unwrap_or(&who);
-        let mut status = format!(" {who}  ·  option {} selected  ·  not approved ", chosen.id);
-        if draft.tokens > 0 {
-            status += &format!(" ·  {} tokens ", draft.tokens);
-        }
-        let rule = "─".repeat((w as usize).saturating_sub(status.width()));
-        put(f, 2, a.height - 4, w, &format!("{status}{rule}"), accent());
-        let id = &chosen.id;
-        // A prompt is also the way to answer a question of the architect.
-        let ask = if asked.is_empty() { "" } else { "answer or " };
-        let (line, style) = match self.mode {
-            Mode::Browse => (
-                format!("› /  {ask}change option {id} with a prompt   ·   Enter  plan option {id}"),
-                dim(),
-            ),
-            Mode::Prompt => (
-                format!("› {}▏", tail(&self.entry, w as usize - 4)),
-                normal(),
-            ),
-            Mode::SendPrompt => (
-                format!(
-                    "Send this change for option {id} to {cli}? It uses quota.   Y send   Esc edit"
-                ),
-                highlight(),
-            ),
-            Mode::SendChoice => (
-                format!(
-                    "Plan option {id} with {cli}? It uses quota. Work still needs your approval.   Y plan   Esc back"
-                ),
-                highlight(),
-            ),
-        };
-        put(f, 2, a.height - 3, w, &line, style);
-        let hint = match self.mode {
-            Mode::Prompt => "Enter confirm   Esc keep the draft   Ctrl+U clear",
-            Mode::Browse if self.page == Page::Map => {
-                "1–3 or ←/→ option   ↑/↓ part   c compare   g cards   q leave"
-            }
-            Mode::Browse => "1–3 or ←/→ option   ↑/↓ scroll   c compare   g map   q leave",
-            _ => "",
-        };
-        put(f, 2, a.height - 2, w, hint, dim());
-        put(f, 2, a.height - 1, w, &self.note, highlight());
     }
 }
 

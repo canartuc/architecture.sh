@@ -313,10 +313,10 @@ fn entry(args: Vec<String>) -> Result<()> {
 }
 pub fn review(r: &Run) -> Result<String> {
     Ok(format!(
-        "Mandatory review · r{}\n{}\nDigest {}\n\nOriginal plan\n{}\n\nPlan preview\n{}",
+        "# Review of revision {}\nYou approve this exact plan. A change to the plan or to the Git base needs a new approval.\nCode {}\n\n{}\n## Plan of the architect\n{}\n\n## Plan as Markdown\n{}",
         r.revision,
-        r.plan.summary(),
         r.digest(),
+        r.plan.summary(),
         r.plan.original,
         r.plan.render()?
     ))
@@ -343,7 +343,7 @@ pub fn resume(db: &mut Store, r: &Run) -> Result<()> {
     db.change(&r.id, r.revision, |s| {
         ensure!(
             matches!(s.phase, Phase::Running | Phase::Paused) && s.approval == s.digest(),
-            "Replan and approve before running"
+            "This run cannot continue. Change the plan and approve the new revision."
         );
         s.phase = Phase::Running;
         s.event("Explicit continuation");

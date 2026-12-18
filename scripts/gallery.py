@@ -53,6 +53,16 @@ def press(*keys):
     time.sleep(0.4)
 
 
+def screens():
+    """The board, and the board with the map. The two hold each color of a theme."""
+    board = split(wait("A boxed number is the place"))
+    press("g")
+    chart = split(wait("Each box is a part of the solution."))
+    press("Escape")
+    wait("A boxed number is the place")
+    return board, board + chart
+
+
 def wide(ch):
     return unicodedata.east_asian_width(ch) in "WF"
 
@@ -128,14 +138,14 @@ with tempfile.TemporaryDirectory() as d:
             "--question",
         ]
         tm("new-session", "-d", "-x", "120", "-y", "36", "-s", "demo", shlex.join(cmd))
-        base = split(wait("write asks"))
+        board, base = screens()
         elements = list(dict.fromkeys(pairs(base)))
         indices = {k: i for i, k in enumerate(elements)}
-        templates = [annotated(base, indices)]
+        templates = [annotated(board, indices)]
         palettes = [elements]
         for i in range(1, 10):
             press("C-p", "themes", "Enter", str((1 + i) % 10), "Enter")
-            current = split(wait("write asks"))
+            _, current = screens()
             assert Path(d, "theme").read_text().strip() == names[i][0]
             mapping = {}
             for ref, actual in zip(base, current, strict=True):
@@ -152,11 +162,11 @@ with tempfile.TemporaryDirectory() as d:
                     mapping[b] = y
             palettes.append([mapping[c] for c in elements])
         press("C-p", "themes", "Enter", "1", "Enter", "Enter")
-        templates.append(annotated(split(wait("Type your answer here")), indices))
+        templates.append(annotated(split(wait("Type your answer, then press Enter")), indices))
         press("Escape")
         time.sleep(0.4)
         press("r", "R", "Enter")
-        templates.append(annotated(split(wait("Proposed revision 2")), indices))
+        templates.append(annotated(split(wait("proposes revision 2")), indices))
         press("q")
     finally:
         tm("kill-server", check=False)

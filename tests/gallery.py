@@ -64,7 +64,7 @@ tests = r"""
     document.querySelectorAll('nav button')[k].click();
     const pre=document.querySelector('pre:not([hidden])'),term=document.querySelector('.shell');
     require(getComputedStyle(pre).fontFamily.startsWith('archsh-'+j),'font style');
-    require(pre.textContent.includes(['write asks','Type your answer here','Proposed revision 2'][k]),'view');
+    require(pre.textContent.includes(['Step 2 asks','Type your answer, then press Enter','proposes revision 2'][k]),'view');
     if(innerWidth>=1300)require(term.clientWidth+1>=term.scrollWidth,'overflow '+font.name+' '+term.clientWidth+' '+term.scrollWidth);
     else require(document.body.scrollWidth<=innerWidth,'mobile page overflow');
     total++;
@@ -114,7 +114,7 @@ with tempfile.TemporaryDirectory() as work:
         print("Offline gallery passed 210 display combinations at", size)
 # Every picture that the README shows is a PNG in the repository.
 pictures = re.findall(r"!\[[^\]]+\]\((docs/[^)]+)\)", (root / "README.md").read_text())
-assert len(pictures) == 9 and len(set(pictures)) == 9, pictures
+assert len(pictures) == 10 and len(set(pictures)) == 10, pictures
 for picture in pictures:
     assert (root / picture).read_bytes().startswith(b"\x89PNG"), picture
 print("README shows", len(pictures), "pictures")

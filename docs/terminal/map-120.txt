@@ -1,36 +1,36 @@
- architecture.sh   /   Markdown review brief                                              DEMO · r1 · Running
+  Markdown review brief · revision 1 · offline demo                                     Board   Map   Plan   Messages
 
- ARCHITECT                      │ g Architecture  o Order  p Plan  M Messages  ! Questions             1 open · !
-   Claude Code                  │
-                                │   ╭───────────────────────────────╮               ╔═══════════════════════════════╗
-   DESIGN                       │   │       1 Brief template        │   sections    ║       2 Change summary        ║
-   Brief template               │   │            Design             │━━━━━━━━━━━━━━▶║           Analysis            ║
-    Design    claude ✅ Passed  │   │           ✅ Passed           │               ║         🙋 Needs you          ║
-   ANALYSIS                     │   ╰───────────────────────────────╯               ╚═══════════════════════════════╝
-   Change summary               │                                                              ▲    ┃    Markdown
-    Build     claude 🙋 YOU     │                                            ┏━━feedback━━━━━━━┛    ┃
-    Review    codex  ⏳ Pending │                                            ┃                      ┃
-   DELIVERY                     │                                            ┃                      ┃
-   Brief assembly               │                         ┏━━━━━━━━━━━━━━━━━━┛                      ▼
-    Build     codex  🏃 Running │   ╭───────────────────────────────╮               ╭───────────────────────────────╮
-   REVIEW                       │   │       4 Evidence check        │     links     │       3 Brief assembly        │
-   Evidence check               │   │            Review             │◀──────────────│           Delivery            │
-    Security  codex  ⏳ Pending │   │        claude + codex         │               │          🏃 Running           │
-    Sign-off  claude ⏳ Pending │   ╰───────────────────────────────╯               ╰───────────────────────────────╯
-                                │
-                                │ Summarize changes in Markdown. · 💬 Waiting
-                                │ Scope SUMMARY.md   ·   Check Link the change
-                                │ Skills Release It!, Tracer Bullets
-                                │ Requested Claude Code / default / default   ·   Reported unknown
-                                │ 1 Brief template → 2 Change summary   ·   sections
-                                │ 2 Change summary → 3 Brief assembly   ·   Markdown
-                                │ 4 Evidence check → 2 Change summary   ·   feedback
-                                │
-                                │
-                                │
-                                │
-  Claude Code  ·  Change summary / Build  ·  write  ·  offline  ·  turn 1 ─────────────────────────────────────────────
- › write asks  Should the summary compare against main or the last release?
- Enter to answer   →   type your reply   →   Enter to send
- Space step   ←/→ history   r reset   ↑/↓ agent   ! questions
- Ctrl+P commands   / prompt   ! questions   M messages   ? keys   q detach
+  One step needs your answer.
+  Each box is a part of the solution. An arrow is a relationship that the architect named.
+
+                ╭──────────────────────────────────╮               ╔══════════════════════════════════╗
+                │          Brief template          │   sections    ║          Change summary          ║
+                │              step 1              │━━━━━━━━━━━━━━▶║            steps 2, 3            ║
+                │             ✅ Done              │               ║           🙋 Needs you           ║
+                ╰──────────────────────────────────╯               ╚══════════════════════════════════╝
+                                                                               ▲     ┃     Markdown
+                                                            ┏━━feedback━━━━━━━━┛     ┃
+                                                            ┃                        ┃
+                                                            ┃                        ┃
+                                        ┏━━━━━━━━━━━━━━━━━━━┛                        ▼
+                ╭──────────────────────────────────╮               ╭──────────────────────────────────╮
+                │          Evidence check          │     links     │          Brief assembly          │
+                │            steps 5, 6            │◀──────────────│              step 4              │
+                │            ⏳ Waiting            │               │            🏃 Working            │
+                ╰──────────────────────────────────╯               ╰──────────────────────────────────╯
+
+  Step 2 of 6 · Summarize changes in Markdown.
+  🙋 Needs you · turn 1
+  Writes SUMMARY.md   ·   Checks: Link the change
+  Skills: Release It!, Tracer Bullets
+  Asked for Claude Code / default / default   ·   Provider reported unknown
+  Brief template → Change summary   ·   sections
+  Change summary → Brief assembly   ·   Markdown
+  Evidence check → Change summary   ·   feedback
+
+
+
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ › Step 2 asks: Should the summary compare against main or the last release?                                      │
+  ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  Enter answer   1–6 step   ↑/↓ step   Tab next view   Ctrl+P commands   ? all keys   q quit

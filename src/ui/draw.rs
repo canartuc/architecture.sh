@@ -1,4 +1,5 @@
 use super::*;
+use lanes::Step;
 pub(super) fn normal() -> Style {
     Style::default()
 }
@@ -50,18 +51,18 @@ pub(super) fn clear(f: &mut Frame, area: Rect) {
         }
     }
 }
-/// A state with its mark. The mark of a running assignment changes with the
-/// beat, so that active work looks active.
+/// A state with its mark. The mark of a working step changes with the beat,
+/// so that active work looks active.
 pub(super) fn marked(state: &str, beat: bool) -> String {
     let mark = match state {
-        "Pending" => "⏳",
-        "Running" if beat => "🚶",
-        "Running" => "🏃",
-        "Waiting" => "💬",
-        "Passed" => "✅",
+        "Waiting" => "⏳",
+        "Working" if beat => "🚶",
+        "Working" => "🏃",
+        "Asking" => "💬",
+        "Done" => "✅",
         "Failed" => "❌",
         "Unknown" => "❓",
-        "YOU" | "Needs you" => "🙋",
+        "Needs you" => "🙋",
         _ => return state.into(),
     };
     format!("{mark} {state}")
@@ -70,7 +71,10 @@ pub(super) fn center(f: &mut Frame, area: Rect, text: &str, style: Style) {
     let pad = area.width.saturating_sub(text.width() as u16) / 2;
     put(f, area.x + pad, area.y, area.width, text, style);
 }
-pub(super) fn panel(f: &mut Frame, area: Rect, text: &str, scroll: u16) {
+/// A text with word wrap in an area. The drawing keeps the scroll in range,
+/// because only the drawing knows the rows of the text: the last row of the
+/// text stops at the last row of the area.
+pub(super) fn panel(f: &mut Frame, area: Rect, text: &str, scroll: &Cell<u16>) {
     let lines = printable(text)
         .lines()
         .map(|line| {
@@ -91,107 +95,149 @@ pub(super) fn panel(f: &mut Frame, area: Rect, text: &str, scroll: u16) {
             ratatui::text::Line::styled(line.to_string(), style)
         })
         .collect::<Vec<_>>();
-    let paragraph = Paragraph::new(lines)
-        .wrap(Wrap { trim: false })
-        .scroll((scroll, 0));
-    f.render_widget(paragraph, area);
+    let paragraph = Paragraph::new(lines).wrap(Wrap { trim: false });
+    let rows = paragraph.line_count(area.width) as u16;
+    scroll.set(scroll.get().min(rows.saturating_sub(area.height)));
+    f.render_widget(paragraph.scroll((scroll.get(), 0)), area);
 }
-fn sidebar(f: &mut Frame, app: &App, end: u16) {
-    let r = &app.run;
-    let mut lines = vec![];
-    let mut at = 0;
-    let mut slice = "";
-    for p in &r.plan.proposal.parts {
-        if slice != p.slice {
-            slice = &p.slice;
-            lines.push((format!("  {}", slice.to_uppercase()), accent()));
-        }
-        let selected = app.job().is_some_and(|j| j.part == p.id);
-        lines.push((
-            format!("  {}", p.name),
-            if selected { highlight() } else { bold() },
-        ));
-        for j in r.plan.proposal.jobs.iter().filter(|j| j.part == p.id) {
-            let t = &r.tasks[&j.id];
-            let state = if app.questions().iter().any(|m| m.from == j.id) {
-                "YOU".into()
-            } else {
-                format!("{:?}", t.status)
-            };
-            let color = if j.id == app.key() {
-                at = lines.len();
-                selected_row()
-            } else if t.status == Status::Passed {
-                good()
-            } else if state == "YOU" {
-                highlight()
-            } else {
-                normal()
-            };
-            lines.push((
-                format!(
-                    "   {:9} {:6} {}",
-                    j.role.chars().take(9).collect::<String>(),
-                    j.cli.bin(),
-                    marked(&state, app.beat)
-                ),
-                color,
-            ));
-        }
-    }
-    put(f, 1, 2, 30, "ARCHITECT", accent());
-    // A coordination turn is the architect at work.
-    let lead = if !app.archived && r.tasks[LEAD].status == Status::Running {
-        marked("Running", app.beat)
-    } else {
-        String::new()
-    };
-    put(
-        f,
-        1,
-        3,
-        30,
-        &format!("  {:17} {lead}", r.plan.architect.cli.to_string()),
-        if app.sel == 0 {
-            selected_row()
-        } else {
-            normal()
-        },
-    );
-    let max = end.saturating_sub(5) as usize;
-    let start = (at + 1).saturating_sub(max);
-    for (n, (text, style)) in lines.iter().skip(start).take(max).enumerate() {
-        put(f, 1, n as u16 + 5, 30, text, *style);
-    }
-    for y in 2..end {
-        put(f, 32, y, 1, "│", dim());
+/// How long ago a time was, in a few characters.
+pub(super) fn since(seconds: u64) -> String {
+    match seconds {
+        0..60 => "now".into(),
+        60..3600 => format!("{} min ago", seconds / 60),
+        3600..86400 => format!("{} h ago", seconds / 3600),
+        _ => format!("{} d ago", seconds / 86400),
     }
 }
-fn details(app: &App, links: Vec<String>) -> String {
+fn ago(then: u64) -> String {
+    since(crate::state::now().saturating_sub(then))
+}
+/// An event of the run log as a sentence for the screen. The log keeps its
+/// short form with the ID of a job, and the screen names the step by its
+/// number. Only the place of an ID in each kind of event is read, so a word
+/// of a report stays as it is. An event of another form stays as it is.
+/// A text of the architect with no job ID in brackets after a step. The
+/// screen names a step by its number, and the ID says nothing to the human.
+pub(super) fn unnamed(text: &str, plan: &Proposal) -> String {
+    let drop = |text: String, job: &Job| text.replace(&format!(" ({})", job.id), "");
+    plan.jobs.iter().fold(text.to_string(), drop)
+}
+pub(super) fn spoken(event: &str, plan: &Proposal) -> String {
+    let who = |key: &str| capital(&plan.who(key));
+    let known = |key: &str| [LEAD, HUMAN].contains(&key) || plan.jobs.iter().any(|j| j.id == key);
+    let (first, rest) = event.split_once(' ').unwrap_or((event, ""));
+    let words: Vec<&str> = rest.split(' ').collect();
+    match (first, &words[..]) {
+        ("Proposal", _) => "The plan is ready. No step started.".into(),
+        ("Revision", _) => "A new revision. It needs your approval.".into(),
+        ("Archived", _) => "A newer revision replaced this one.".into(),
+        ("Explicit", _) => "You continued the run.".into(),
+        ("Human:", ["decline"]) => "You declined the plan.".into(),
+        ("Human:", ["pause"]) => "You paused the run.".into(),
+        ("Human:", ["cancel"]) => "You cancelled the run.".into(),
+        ("Human", ["approved", revision, code]) => {
+            let revision = revision.trim_start_matches('r');
+            let code: String = code.chars().take(8).collect();
+            format!("You approved revision {revision} with the code {code}.")
+        }
+        ("Hold", [mid, "true"]) => format!("You hold message {}.", mid.trim_end_matches(':')),
+        ("Hold", [mid, "false"]) => format!("You released message {}.", mid.trim_end_matches(':')),
+        ("Escalated", [thread, "to", to]) => {
+            format!("Question {thread} now waits for {}.", plan.who(to))
+        }
+        ("Message", [mid, from, "→", to, "·", kind]) => {
+            let (from, to) = (plan.who(from), plan.who(to));
+            format!("Message {mid} · {from} → {to} · {}", kind.to_lowercase())
+        }
+        ("Blocked", [key, ..]) if known(key.trim_end_matches(':')) => {
+            let why = rest.split_once(": ").map_or("", |v| v.1);
+            format!("{} stopped the run: {why}", who(key.trim_end_matches(':')))
+        }
+        ("Architect", [kind, key, ..]) => {
+            let reason = rest.split_once(" · ").map_or("", |v| v.1);
+            let does = match *kind {
+                "Dispatch" => format!("starts {}", plan.who(key)),
+                "Hold" => "waits".into(),
+                "RequestRevision" => "asks for a change of the plan".into(),
+                _ => "sums up the run".into(),
+            };
+            format!("The architect {does}: {}", unnamed(reason, plan))
+        }
+        (key, ["started", ..]) if known(key) => format!("{} started a turn.", who(key)),
+        (key, ["awaiting", "reply"]) if known(key) => format!("{} waits for a reply.", who(key)),
+        (key, ["resolved", thread]) if known(key) => {
+            format!("{} closed thread {thread}.", who(key))
+        }
+        (key, ["eased", ..]) if known(key) => {
+            let who = who(key);
+            format!("{who} waits for one answer at a time. Its new message needs no answer.")
+        }
+        (key, ["lost", ..]) if known(key) => {
+            let why = rest.split_once(" · ").map_or("", |v| v.1);
+            format!("{} wrote a message that the app left out: {why}", who(key))
+        }
+        (key, ["kept", thread]) if known(key) => {
+            let who = who(key);
+            format!("{who} cannot close thread {thread}. Only its asker can, after an answer.")
+        }
+        (key, ["repeated", thread]) if known(key) => {
+            let who = who(key);
+            format!("{who} sent message {thread} twice. The app kept the first one.")
+        }
+        (key, ["repaired", thread]) if known(key) => {
+            let who = who(key);
+            format!("{who} waits, so the app made question {thread} one that needs an answer.")
+        }
+        (key, ["passed", ..]) if known(key) => {
+            // The log holds the result tree and the changed files as a list.
+            let files = rest.rsplit_once(" · ").map_or("", |v| v.1);
+            let files = files.replace(['[', ']', '"'], "");
+            let changed = if files.is_empty() { "no file" } else { &files };
+            format!("{} passed. It changed {changed}.", who(key))
+        }
+        (key, _) if known(key) => format!("{} {rest}", who(key)),
+        _ => event.into(),
+    }
+}
+/// A text with a capital first letter, to start a sentence with a name.
+pub(super) fn capital(text: &str) -> String {
+    let mut chars = text.chars();
+    let first = chars.next().map(|c| c.to_ascii_uppercase());
+    first.into_iter().chain(chars).collect()
+}
+/// The selected step, or nothing for the architect.
+fn chosen<'a>(app: &App, steps: &'a [Step<'a>]) -> Option<&'a Step<'a>> {
+    steps.iter().find(|s| s.job.id == app.key())
+}
+/// Who the prompt bar writes to: a step or the architect, with the CLI.
+fn target(app: &App, steps: &[Step]) -> String {
+    let who = lanes::name(steps, app.key());
+    format!("{who} · {}", app.settings().cli)
+}
+fn details(app: &App, steps: &[Step], links: Vec<String>) -> String {
     let r = &app.run;
     let t = &r.tasks[app.key()];
-    let mut text = if let Some(j) = app.job() {
-        let names = j
-            .needs
-            .iter()
-            .filter(|id| r.tasks[*id].status != Status::Passed)
-            .map(|id| {
-                let task = r.plan.job(id).unwrap();
-                format!("{} / {}", r.plan.part(&task.part).unwrap().name, task.role)
-            })
-            .collect::<Vec<_>>();
-        let state = marked(&format!("{:?}", t.status), app.beat);
-        let mut v = format!("{} · {state}\n", j.task);
-        if !names.is_empty() {
-            v += &format!("Waiting for {}\n", names.join(", "));
+    let mut text = if let Some(step) = chosen(app, steps) {
+        let j = step.job;
+        let mut v = format!("Step {} of {} · {}\n", step.number, steps.len(), j.task);
+        let word = lanes::word(t.status, step.question.is_some());
+        v += &marked(word, app.beat);
+        if t.turns > 0 {
+            v += &format!(" · turn {}", t.turns);
+        }
+        v += "\n";
+        let open = lanes::open_needs(app, steps, j);
+        if !open.is_empty() {
+            let list = open.iter().map(usize::to_string).collect::<Vec<_>>();
+            v += &format!("Waits for step {}\n", list.join(", "));
         }
         v += &format!(
-            "Scope {}   ·   Check {}\n",
-            j.paths.join(", "),
-            j.checks.join(", ")
+            "{}   ·   Checks: {}\n",
+            capital(&j.scope()),
+            j.checks.join("; ")
         );
         v += &format!(
-            "Skills {}\n",
+            "Skills: {}\n",
             r.plan.skills[&j.part]
                 .iter()
                 .filter(|s| s.enabled)
@@ -201,7 +247,12 @@ fn details(app: &App, links: Vec<String>) -> String {
         );
         v
     } else {
-        format!("{}\n", r.plan.proposal.plan)
+        let mut v = format!("{}\n", r.plan.proposal.plan);
+        // A coordination turn is the architect at work.
+        if !app.archived && t.status == Status::Running {
+            v += &format!("The architect · {}\n", marked("Working", app.beat));
+        }
+        v
     };
     // Until its first coordination turn, the architect's only report is the
     // one from planning, if it planned with these settings.
@@ -213,7 +264,7 @@ fn details(app: &App, links: Vec<String>) -> String {
         None => "unknown",
     };
     text += &format!(
-        "Requested {}   ·   Reported {reported}\n",
+        "Asked for {}   ·   Provider reported {reported}\n",
         app.settings().label()
     );
     text += &links.join("\n");
@@ -224,44 +275,45 @@ fn details(app: &App, links: Vec<String>) -> String {
         );
     }
     if r.phase == Phase::Ready {
-        text = format!("Ready for human review · no merge\n{}\n{text}", r.summary);
+        text = format!("{}\n{text}", unnamed(&r.summary, &r.plan.proposal));
     }
     if r.phase == Phase::Blocked || r.phase == Phase::Paused {
-        text = format!(
-            "{}\n{}\n{text}",
-            r.events.last().cloned().unwrap_or_default(),
-            r.decision
-        );
+        text = format!("{}\n{text}", r.decision);
     }
     if let Some(m) = r
         .outstanding()
         .find(|q| !r.answered(q.id) && !r.needs_human(q))
     {
-        text = format!("{} → {}   {}\n{text}", m.from, m.request.to, m.request.body);
+        text = format!(
+            "{} asks {}: {}\n{text}",
+            capital(&lanes::name(steps, &m.from)),
+            lanes::name(steps, &m.request.to),
+            m.request.body
+        );
     }
     text
 }
-pub(super) fn view(app: &App) -> String {
+pub(super) fn view(app: &App, steps: &[Step]) -> String {
     let r = &app.run;
+    let files = |list: &[String]| match list {
+        [] => "none".to_string(),
+        _ => list.join(", "),
+    };
     if let Input::Answer(mid) = app.input {
         return match r.question(mid) {
             Some(q) => format!(
-                "Question #{mid}   ·   {}   ·   {}\n\n{}\n\nRequested answer   {}\n\nEvidence   {}",
+                "Question from {} · {}\n\n{}\n\nWanted answer: {}\n\nFiles: {}",
+                lanes::name(steps, &q.from),
                 r.plan
                     .settings
                     .get(&q.from)
                     .unwrap_or(&r.plan.architect)
                     .cli,
-                q.from,
                 q.request.body,
                 q.request.required,
-                if q.request.artifacts.is_empty() {
-                    "None".into()
-                } else {
-                    q.request.artifacts.join(", ")
-                }
+                files(&q.request.artifacts)
             ),
-            None => "Question closed. Press Esc to return to the list.".into(),
+            None => "This question is closed. Press Esc to return to the list.".into(),
         };
     }
     match app.view {
@@ -275,11 +327,12 @@ pub(super) fn view(app: &App) -> String {
             r.plan.original
         ),
         View::Approval => crate::review(r).unwrap_or_default(),
-        View::Activity => r
-            .events
-            .iter()
-            .rev()
-            .cloned()
+        View::Activity => (r.events.iter().rev())
+            .map(|event| {
+                let (at, text) = event.split_once("  ").unwrap_or(("", event));
+                let text = spoken(text, &r.plan.proposal);
+                format!("{} · {text}", ago(at.parse().unwrap_or(0)))
+            })
             .collect::<Vec<_>>()
             .join("\n"),
         View::Diff => app.extra.clone(),
@@ -287,32 +340,40 @@ pub(super) fn view(app: &App) -> String {
             if app.demo() {
                 include_str!("../../demo/REVIEW.md").into()
             } else {
-                format!(
-                    "# {}\n{}\n{}\n{}",
-                    r.plan.feature,
-                    r.summary,
-                    r.tasks
-                        .iter()
-                        .map(|(key, t)| format!(
-                            "## {key} · {}\n{}\n{:?}",
-                            t.result, t.evidence, t.changed
-                        ))
-                        .collect::<Vec<_>>()
-                        .join("\n"),
-                    r.messages
-                        .iter()
-                        .filter(
-                            |m| m.request.kind == Kind::Decision || m.request.kind == Kind::Answer
-                        )
-                        .map(|m| format!("- #{} · {}", m.thread, m.request.body))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                )
+                // Each step in the order of the work, with what it reported.
+                let summary = unnamed(&r.summary, &r.plan.proposal);
+                let mut s = format!("# {}\n{summary}\n", r.plan.feature);
+                for step in steps {
+                    let t = &r.tasks[&step.job.id];
+                    s += &format!("\n## Step {} · {}\n", step.number, step.job.task);
+                    for (label, text) in [
+                        ("", t.evidence.clone()),
+                        ("Changed files: ", t.changed.join(", ")),
+                        ("Result tree ", t.result.clone()),
+                    ] {
+                        if !text.is_empty() {
+                            s += &format!("{label}{text}\n");
+                        }
+                    }
+                }
+                let decision =
+                    |m: &&Message| matches!(m.request.kind, Kind::Decision | Kind::Answer);
+                let said: Vec<_> = (r.messages.iter().filter(decision))
+                    .map(|m| format!("- #{} · {}", m.thread, m.request.body))
+                    .collect();
+                if !said.is_empty() {
+                    s += &format!("\n## Decisions and answers\n{}\n", said.join("\n"));
+                }
+                s
             }
         }
         View::Skills => {
-            let skills = &r.plan.skills[&app.job().unwrap().part];
-            let mut s = String::from("Part skills · shared by every assignment in this part\n");
+            let part = &app.job().unwrap().part;
+            let skills = &r.plan.skills[part];
+            let mut s = format!(
+                "Skills of {} · each step of this part uses them\n",
+                r.plan.part(part).unwrap().name
+            );
             for (i, v) in skills.iter().enumerate() {
                 s += &format!(
                     "{} [{}] {}\n",
@@ -325,14 +386,9 @@ pub(super) fn view(app: &App) -> String {
         }
         View::Questions if app.planning_questions() => {
             let questions = &r.plan.proposal.questions;
-            let action = if app.input == Input::PlanAnswer {
-                "Type your answer below. Press Enter to preview it."
-            } else {
-                "Enter to answer · ↑/↓ to select"
-            };
+            // The box and the line of keys say how to answer.
             format!(
-                "Questions for you · {} before approval\n\n› {} of {}   {}\n\n{action}\nReview the revised flow before saving.",
-                questions.len(),
+                "› Question {} of {}\n\n{}\n\nYour answer changes the plan. You review the change before you save it.",
                 app.focus + 1,
                 questions.len(),
                 questions[app.focus]
@@ -345,17 +401,19 @@ pub(super) fn view(app: &App) -> String {
                 app.messages()
             };
             let mut s = if app.view == View::Questions {
-                format!("Questions for you · {} open\n", list.len())
+                format!("{}\n", lanes::count(list.len(), "question", "questions"))
             } else {
-                format!(
-                    "Messages · {}   filter {}   unresolved {}\n",
-                    list.len(),
-                    app.filter,
-                    app.unresolved
-                )
+                let mut head = lanes::count(list.len(), "message", "messages");
+                if !app.filter.is_empty() {
+                    head += &format!(" · filter {}", app.filter);
+                }
+                if app.unresolved {
+                    head += " · open threads only";
+                }
+                head + "\n"
             };
             if app.view == View::Questions && list.is_empty() {
-                s += "\nNo replies needed. Press Esc to return to the map.\n";
+                s += "\nNo question waits for you. Press Esc to return to the board.\n";
             }
             // Start at the selection so it can never sit below the fold.
             for (i, m) in list
@@ -364,49 +422,42 @@ pub(super) fn view(app: &App) -> String {
                 .skip(app.focus.min(list.len().saturating_sub(1)))
             {
                 let state = if m.resolved {
-                    "resolved"
+                    "closed"
                 } else if m.held {
                     "held"
                 } else if m.delivered {
                     "delivered"
                 } else {
-                    "queued"
+                    "waits for delivery"
                 };
-                let cli = r
-                    .plan
-                    .settings
-                    .get(&m.from)
-                    .map_or_else(String::new, |v| format!("{} / ", v.cli));
+                let about = if m.thread == m.id {
+                    String::new()
+                } else {
+                    format!(" · about #{}", m.thread)
+                };
                 s += &format!(
-                    "\n{} #{} · thread {} · {} · {}{} → {} · {}\n{}\n",
+                    "\n{} #{} · {} → {} · {state}{about} · {}\n{}\n",
                     if i == app.focus { "›" } else { " " },
                     m.id,
-                    m.thread,
-                    m.sent,
-                    cli,
-                    m.from,
-                    m.request.to,
-                    state,
+                    lanes::name(steps, &m.from),
+                    lanes::name(steps, &m.request.to),
+                    ago(m.sent),
                     m.request.body
                 );
                 if !m.request.required.is_empty() {
-                    s += &format!("Required answer · {}\n", m.request.required);
-                    let dependencies = r
-                        .plan
-                        .proposal
-                        .jobs
+                    s += &format!("Wanted answer: {}\n", m.request.required);
+                    let dependents = steps
                         .iter()
-                        .filter(|j| j.needs.contains(&m.from))
-                        .map(|j| j.id.as_str())
+                        .filter(|step| step.job.needs.contains(&m.from))
+                        .map(|step| format!("step {}", step.number))
                         .collect::<Vec<_>>();
-                    s += &format!(
-                        "Waiting · {}   Direct dependents · {}\n",
-                        m.from,
-                        dependencies.join(", ")
-                    );
+                    // A closed question holds no step.
+                    if !dependents.is_empty() && !m.resolved {
+                        s += &format!("Waits for this answer: {}\n", dependents.join(", "));
+                    }
                 }
                 if !m.request.artifacts.is_empty() {
-                    s += &format!("Evidence {:?}\n", m.request.artifacts);
+                    s += &format!("Files: {}\n", files(&m.request.artifacts));
                 }
             }
             s
@@ -415,7 +466,226 @@ pub(super) fn view(app: &App) -> String {
         _ => String::new(),
     }
 }
-const HELP_TEXT: &str = "Architecture.sh  /  keys\n\n1–9 select a part   0 architect   ↑/↓ assignment   J/K scroll\ng map   o prerequisites   p plan   v Markdown brief   d diff   l events\n/ prompt selected agent   ! human questions   Enter type reply   Enter send\nM messages    Ctrl+P or : commands   Search for theme or font\nF filter messages   u unresolved   h hold/release selected delivery\ns skills   Space enable   + add   d remove custom   Esc return\nc CLI   m model   e effort   0 whole flow\nR Revise with AI   E edit plan JSON in $EDITOR   (live project)\nT edit template   D restore template   P use project .architecture/plan.md\na review approval   ↑/↓ scroll   n decline   R revise\nz pause dispatch   x cancel   w continue   t foreground resume after a turn\n←/→ history   q detach   Esc map   demo: Space step, r reset\n\nLive prompts are queued for the next turn. No implicit wake-ups.\nProvider results are reviewed locally. There is no automatic merge.";
+const HELP_TEXT: &str = "# Steps
+1–9          select a step by its number. For 10 and more, type the two digits quickly
+j k          next or previous step          0   the architect
+↑ ↓          scroll the cards, or select in a list          J K   scroll a text
+
+# Views
+Tab          next view: Board, Map, Plan, Messages          Esc   back to the Board
+g map   o order   p plan   M messages   ! questions for you
+l activity   d patch   v review as Markdown   s skills   ? this list
+
+# Talk
+Enter        answer the question that waits for you
+/            write to the selected step during a run
+F filter the messages   u open threads only   h hold or release a delivery
+
+# Plan
+a            approve: type the eight characters, then press Enter
+R            change the plan with a prompt          E   edit the plan as JSON
+c agent   m model   e effort   s skills: Space on or off, + add, d remove
+T edit the template   D default template   P project template   n decline the plan
+
+# Run
+z pause   w continue   x cancel   t open the session of a step in its CLI
+← →          earlier and later revisions          Ctrl+P or :   commands, themes and fonts
+q            leave the screen. A started run goes on.          Demo: Space next step, r reset
+
+A message for a step waits for its next turn. Nothing wakes a step.
+You review each result. The app never merges and never pushes.";
+/// One sentence that says what the view shows.
+/// The text of an entry of the log, with no time.
+fn entry(event: &str) -> &str {
+    event.split_once("  ").map_or(event, |v| v.1)
+}
+/// The hold of the architect that paused the run, if the human did not pause
+/// the run after it.
+pub(super) fn halt(r: &Run) -> Option<&str> {
+    let cause = |text: &&str| {
+        let architect = text.starts_with("Architect Hold") || text.starts_with("Architect Request");
+        architect || text.starts_with("Human: pause")
+    };
+    let last = r.events.iter().rev().map(|event| entry(event)).find(cause);
+    last.filter(|text| r.phase == Phase::Paused && text.starts_with("Architect"))
+}
+fn subline(app: &App, width: u16) -> String {
+    let r = &app.run;
+    // A run that stopped, or that the architect paused, says why.
+    let why = match r.phase {
+        Phase::Blocked => r.events.last().map(|event| entry(event)),
+        _ => halt(r),
+    };
+    if let Some(text) = why.filter(|_| matches!(app.view, View::Board | View::Map)) {
+        let said = spoken(text, &r.plan.proposal).replace('\n', " ");
+        return lanes::fit(&clean(&said), width.into());
+    }
+    let (long, short) = match app.view {
+        View::Board => (
+            "A boxed number is the place of a step in the order. A card moves to the right as its step makes progress.",
+            "A boxed number is the place of a step in the order.",
+        ),
+        View::Map => (
+            "Each box is a part of the solution. An arrow is a relationship that the architect named.",
+            "Each box is a part of the solution. An arrow is a relationship.",
+        ),
+        View::Order => (
+            "An arrow goes from a step to the step that waits for it.",
+            "",
+        ),
+        View::Plan => ("The plan of the architect, as you approve it.", ""),
+        View::Messages => ("The messages between the steps, the architect and you.", ""),
+        View::Questions => ("The questions that wait for your answer.", ""),
+        View::Skills => (
+            "A skill is a set of instructions that the agent of a step gets.",
+            "",
+        ),
+        View::Approval => (
+            "Read what you approve. Nothing starts before you type the eight characters.",
+            "",
+        ),
+        View::Activity => ("What the app did. The newest line is first.", ""),
+        View::Diff => ("The changes as a patch. Nothing is merged.", ""),
+        View::Brief => ("The result of the run as a Markdown review.", ""),
+        View::Help => ("Each key of this screen.", ""),
+    };
+    if long.width() <= width as usize {
+        long.into()
+    } else {
+        short.into()
+    }
+}
+/// The first line of a screen: what it is about, and its views at the right.
+/// The long end of the title gives way to the short one on a narrow screen.
+pub(super) fn heading(f: &mut Frame, x: u16, name: &str, ends: [&str; 2], tabs: &[(&str, bool)]) {
+    let w = f.area().width;
+    let total = (tabs.iter().map(|t| t.0.len() as u16 + 3).sum::<u16>()).saturating_sub(1);
+    let mut left = w - x - total;
+    let room = left - x - 2;
+    for (tab, on) in tabs {
+        let style = if *on { selected_row() } else { dim() };
+        put(f, left, 0, w, &format!(" {tab} "), style);
+        left += tab.len() as u16 + 3;
+    }
+    // A long name is cut before the long end gives way, while the end
+    // leaves the name half of the room.
+    let fits = name.width() + ends[0].width() <= room as usize;
+    let end = ends[usize::from(!fits && ends[0].width() * 2 > room as usize)];
+    let title = lanes::fit(&clean(name), room as usize - end.width());
+    put(f, x, 0, room, &title, bold());
+    put(f, x + title.width() as u16, 0, room, end, dim());
+}
+/// The keys of one line: each key and what it does. The last two stay when
+/// the line is too wide, because they say how to see each key and how to leave.
+pub(super) fn hints(f: &mut Frame, x: u16, y: u16, width: u16, mut keys: Vec<(String, String)>) {
+    let size = |keys: &[(String, String)]| -> usize {
+        let cells = keys.iter().map(|(k, v)| k.width() + v.width() + 4);
+        cells.sum::<usize>().saturating_sub(3)
+    };
+    while size(&keys) > width as usize && keys.len() > 2 {
+        keys.remove(keys.len() - 3);
+    }
+    let mut at = x;
+    for (key, label) in keys {
+        put(f, at, y, width, &key, bold());
+        at += key.width() as u16 + 1;
+        put(f, at, y, width, &label, dim());
+        at += label.width() as u16 + 3;
+    }
+}
+/// A typed text in rows of a width. A row ends after a space where it can,
+/// and at the width where a word is longer than a row. Each space stays, so
+/// the last row always holds the cursor.
+pub(super) fn fold(text: &str, width: usize) -> Vec<String> {
+    let mut rows = vec![String::new()];
+    let mut used = 0;
+    for c in clean(text).replace('\n', " ").chars() {
+        let cell = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
+        if used + cell > width {
+            let row = rows.last_mut().unwrap();
+            // The word that does not fit moves to the next row as a whole.
+            let cut = row.rfind(' ').map_or(row.len(), |at| at + 1);
+            let word = row.split_off(cut);
+            used = word.width();
+            rows.push(word);
+        }
+        rows.last_mut().unwrap().push(c);
+        used += cell;
+    }
+    rows
+}
+/// The frame that a screen outside the dashboard shares with it: the title
+/// line, a headline with one line below it, a note, one box and the keys.
+pub(super) struct Sheet<'a> {
+    pub name: &'a str,
+    /// What follows the name, and what follows it on a narrow screen.
+    pub ends: [&'a str; 2],
+    pub tabs: &'a [(&'a str, bool)],
+    pub headline: &'a str,
+    /// A few words at the right of the headline, shown if they fit.
+    pub aside: &'a str,
+    pub subline: &'a str,
+    pub note: &'a str,
+    /// The title of the box and its text. A box without a title takes no
+    /// text now and holds a hint.
+    pub entry: Option<(&'a str, &'a str, Style)>,
+    pub keys: &'a [(&'a str, &'a str)],
+}
+impl Sheet<'_> {
+    /// Draw the frame and return the area for the content of the screen. A
+    /// screen that is too small gets no area.
+    pub(super) fn draw(&self, f: &mut Frame) -> Rect {
+        let a = f.area();
+        if a.width < 60 || a.height < 21 {
+            put(f, 0, 0, a.width, "Resize to 60 × 21", highlight());
+            return Rect::default();
+        }
+        let x = if a.width >= 100 { 2 } else { 1 };
+        let width = a.width - 2 * x;
+        heading(f, x, self.name, self.ends, self.tabs);
+        put(f, x, 2, width, self.headline, bold());
+        let aside = self.aside.width() as u16;
+        if self.headline.width() as u16 + aside + 3 <= width {
+            put(f, x + width - aside, 2, aside, self.aside, dim());
+        }
+        put(f, x, 3, width, self.subline, dim());
+        let mut end = a.height - 1;
+        if let Some((title, text, style)) = self.entry {
+            let lines = fold(text, usize::from(width) - 6);
+            // The box grows with its text on a tall screen only.
+            let rows = lines.len().min(usize::from((a.height - 21) / 3) + 1);
+            end -= rows as u16 + 2;
+            let open = !title.is_empty();
+            let mut frame = Block::bordered()
+                .border_type(if open {
+                    BorderType::Thick
+                } else {
+                    BorderType::Rounded
+                })
+                .border_style(if open { highlight() } else { accent() });
+            if open {
+                frame = frame.title(format!(" {title} "));
+            }
+            f.render_widget(frame, Rect::new(x, end, width, rows as u16 + 2));
+            let first = lines.len() - rows;
+            for (i, line) in lines[first..].iter().enumerate() {
+                let mark = if first + i == 0 { "› " } else { "  " };
+                let text = format!("{mark}{line}");
+                put(f, x + 2, end + 1 + i as u16, width - 4, &text, style);
+            }
+        }
+        put(f, x, end - 1, width, self.note, highlight());
+        let key = |(key, label): &(&str, &str)| (key.to_string(), label.to_string());
+        hints(
+            f,
+            x,
+            a.height - 1,
+            width,
+            self.keys.iter().map(key).collect(),
+        );
+        Rect::new(x, 5, width, end - 6)
+    }
+}
 pub(super) fn dashboard(f: &mut Frame, app: &App) {
     let area = f.area();
     let (w, h) = (area.width, area.height);
@@ -424,62 +694,39 @@ pub(super) fn dashboard(f: &mut Frame, app: &App) {
         return;
     }
     let r = &app.run;
-    let x = if w >= 114 { 34 } else { 1 };
-    let width = w - x - 1;
+    let steps = lanes::steps(app);
+    let x = if w >= 100 { 2 } else { 1 };
+    let width = w - 2 * x;
     let dock = if app.input == Input::Prompt { 8 } else { 5 };
-    let end = h - dock;
-    f.buffer_mut().set_style(Rect::new(0, 0, w, 1), surface());
-    f.buffer_mut()
-        .set_style(Rect::new(0, end, w, dock), surface());
-    put(
-        f,
-        1,
-        0,
-        w - 32,
-        &format!("architecture.sh   /   {}", r.plan.feature),
-        secondary(),
-    );
-    put(
-        f,
-        w - 30,
-        0,
-        29,
-        &format!(
-            "{} · r{} · {:?}",
-            if app.demo() { "DEMO" } else { &r.id },
-            r.revision,
-            r.phase
-        ),
-        match r.phase {
-            Phase::Blocked | Phase::Cancelled => bad(),
-            Phase::Ready => good(),
-            Phase::Running => accent(),
-            _ => highlight(),
-        },
-    );
-    if x > 1 {
-        f.buffer_mut()
-            .set_style(Rect::new(0, 1, 33, end - 1), surface());
-        sidebar(f, app, end);
+    let browse = app.input == Input::Browse;
+    // The four views of the Tab key, and the open view if it is another one.
+    let mut tabs = vec![
+        ("Board", app.view == View::Board),
+        ("Map", app.view == View::Map),
+        ("Plan", app.view == View::Plan),
+        ("Messages", app.view == View::Messages),
+    ];
+    let other = match app.view {
+        View::Order => "Order",
+        View::Questions => "Questions",
+        View::Skills => "Skills",
+        View::Approval => "Approval",
+        View::Activity => "Activity",
+        View::Diff => "Patch",
+        View::Brief => "Review",
+        View::Help => "Keys",
+        _ => "",
+    };
+    if !other.is_empty() {
+        tabs.push((other, true));
     }
-    let mut left = x;
-    for (v, label) in [
-        (View::Map, "g Architecture"),
-        (View::Order, "o Order"),
-        (View::Plan, "p Plan"),
-        (View::Messages, "M Messages"),
-        (View::Questions, "! Questions"),
-    ] {
-        put(
-            f,
-            left,
-            2,
-            label.len() as u16,
-            label,
-            if v == app.view { selected_row() } else { dim() },
-        );
-        left += label.len() as u16 + 2;
-    }
+    let tag = if app.demo() { "offline demo" } else { &r.id };
+    let long = format!(" · revision {} · {tag}", r.revision);
+    let short = format!(" · revision {}", r.revision);
+    heading(f, x, &r.plan.feature, [&long, &short], &tabs);
+    let (headline, style) = lanes::headline(app, &steps);
+    put(f, x, 2, width, &headline, style);
+    put(f, x, 3, width, &subline(app, width), dim());
     let planning = if app.planning_questions() {
         r.plan
             .proposal
@@ -497,100 +744,82 @@ pub(super) fn dashboard(f: &mut Frame, app: &App) {
     } else {
         app.questions().len()
     };
-    let waiting = if app.input == Input::Browse && app.view != View::Messages {
+    let waiting = if browse && app.view != View::Messages {
         app.focused_question()
     } else {
         None
     };
-    if questions > 0 {
-        put(
-            f,
-            w - 17,
-            2,
-            16,
-            &format!("{questions} open · !"),
-            highlight(),
-        );
-    }
-    let mut y = 4;
-    let text = if matches!(app.view, View::Map | View::Order) {
-        let size = if app.view == View::Order {
-            r.plan.proposal.jobs.len()
-        } else {
-            r.plan.proposal.parts.len()
+    // A question for the human and a text that the human types take up to
+    // three rows of the box. The rows of a typed text follow the cursor.
+    let ask = if app.view == View::Questions {
+        // The list of questions shows the question in full.
+        None
+    } else if let Some(q) = planning
+        && browse
+    {
+        Some(format!("The architect asks: {q}"))
+    } else {
+        let name = |q: &Message| capital(&lanes::name(&steps, &q.from));
+        // A step that read an answer of the human and still waits asks again.
+        let told = |q: &Message| {
+            let answer = |m: &Message| m.thread == q.id && m.from == HUMAN && m.delivered;
+            ["asks", "asks again"][usize::from(r.messages.iter().any(answer))]
         };
-        let map_h = (end - y - 3).clamp(
-            10,
-            if size <= 2 {
-                10
-            } else if size <= 4 {
-                15
-            } else {
-                19
-            },
-        );
-        let links = graph::draw(
-            f,
-            r,
-            app.key(),
-            app.view == View::Order,
-            app.beat,
-            Rect::new(x, y, width, map_h),
-        );
-        y += map_h + 1;
-        details(app, links)
+        waiting.map(|q| format!("{} {}: {}", name(q), told(q), q.request.body))
+    };
+    let room = usize::from(width) - 6;
+    let asked = ask.is_some();
+    let typing = !browse && !app.entry.is_empty();
+    let (boxed, first) = if let Some(text) = ask {
+        (crate::options::wrap(&clean(&text), room), 0)
+    } else if typing {
+        let (left, right) = app.entry.split_at(app.cursor());
+        let rows = fold(&format!("{left}▏{right}"), room);
+        let at = rows.iter().position(|row| row.contains('▏')).unwrap();
+        (rows, at.saturating_sub(2))
     } else {
-        view(app)
+        (vec![], 0)
     };
-    panel(f, Rect::new(x, y, width, end - y), &text, app.scroll);
-    let title = match app.input {
-        Input::Approval => format!(
-            "APPROVAL   ·   Type {} and Enter   ·   ↑/↓ review",
-            &app.expected[..8]
-        ),
-        Input::Answer(mid) => format!(
-            "Reply to {} · question #{mid} · Enter to send",
-            app.run.question(mid).map_or("agent", |q| &q.from)
-        ),
-        Input::Skill => "New skill · Name = instructions or local Markdown path".into(),
-        Input::Filter => "Filter by slice, part or assignment".into(),
-        Input::Revision => format!(
-            "Revise with AI · {} · {}",
-            if app.demo() {
-                "offline example".to_string()
+    let extra = (boxed.len() - first).clamp(1, 3) as u16 - 1;
+    let end = h - dock - extra;
+    let mut y = 5;
+    let text = match app.view {
+        View::Board if !matches!(app.input, Input::Answer(_)) => {
+            // A narrow terminal gives its two side columns to the cards.
+            let (at, size) = if w >= 100 { (x, width) } else { (0, w) };
+            lanes::draw(f, app, &steps, Rect::new(at, y, size, end - y));
+            String::new()
+        }
+        View::Map | View::Order => {
+            let size = if app.view == View::Order {
+                r.plan.proposal.jobs.len()
             } else {
-                r.plan.architect.cli.to_string()
-            },
-            app.job().map_or_else(
-                || "whole flow".to_string(),
-                |j| format!("{} / {}", j.part, j.id)
-            )
-        ),
-        Input::PlanAnswer => format!(
-            "Answer planner · {} · question #{}",
-            r.plan.architect.cli,
-            app.focus + 1
-        ),
-        _ => app.title(),
+                r.plan.proposal.parts.len()
+            };
+            let map_h = (end - y - 3).clamp(
+                10,
+                if size <= 2 {
+                    10
+                } else if size <= 4 {
+                    15
+                } else {
+                    19
+                },
+            );
+            let links = graph::draw(
+                f,
+                r,
+                app.key(),
+                app.view == View::Order,
+                app.beat,
+                Rect::new(x, y, width, map_h),
+            );
+            y += map_h + 1;
+            details(app, &steps, links)
+        }
+        _ => view(app, &steps),
     };
-    let border = if app.input == Input::Browse {
-        '─'
-    } else {
-        '━'
-    };
-    put(
-        f,
-        1,
-        end,
-        w - 2,
-        &format!(" {title} {}", border.to_string().repeat(w as usize)),
-        if app.input == Input::Browse {
-            accent()
-        } else {
-            highlight()
-        },
-    );
-    let c = app.conversations.get(&app.session());
+    panel(f, Rect::new(x, y, width, end - y), &text, &app.scroll);
     if dock == 8 {
         for (i, v) in app
             .prompt_history()
@@ -600,145 +829,241 @@ pub(super) fn dashboard(f: &mut Frame, app: &App) {
             .take(3)
             .enumerate()
         {
-            put(f, 2, end + 3 - i as u16, w - 4, v, dim());
+            put(f, x + 2, h - 6 - extra - i as u16, width - 4, v, dim());
         }
     }
-    let msg = if let Some(q) = planning
-        && app.input == Input::Browse
-    {
-        format!("Architect asks  {q}")
-    } else if let Some(q) = waiting {
-        format!("{} asks  {}", q.from, q.request.body)
-    } else if matches!(app.input, Input::Answer(_) | Input::PlanAnswer) && app.entry.is_empty() {
-        "▏Type your answer here".into()
+    let note = if !app.note.is_empty() {
+        app.note.as_str()
+    } else if app.input == Input::PlanAnswer {
+        "Enter shows what goes to the architect. Y sends it."
+    } else if app.example_request().is_some() {
+        "Enter shows this example. Type a different instruction to add a note."
+    } else if app.input == Input::Revision && app.demo() {
+        "Offline example. Your text becomes a note, and no model is called."
+    } else if app.input == Input::Revision {
+        "Enter shows the request. Y sends it. You review the new plan before you save it."
+    } else if app.input == Input::Prompt {
+        "The message waits for the next turn of this agent."
+    } else {
+        ""
+    };
+    put(f, x, h - 5 - extra, width, note, highlight());
+    let title = match app.input {
+        Input::Approval => format!(
+            "Approve revision {} · type {}",
+            r.revision,
+            &app.expected[..8]
+        ),
+        Input::Answer(mid) => format!(
+            "Your answer to {} · question #{mid}",
+            app.run
+                .question(mid)
+                .map_or("the agent".into(), |q| lanes::name(&steps, &q.from))
+        ),
+        Input::Skill => "New skill".into(),
+        Input::Filter => "Filter the messages".into(),
+        Input::Revision => format!(
+            "Change the plan · {} · {}",
+            if app.demo() {
+                "offline example".to_string()
+            } else {
+                r.plan.architect.cli.to_string()
+            },
+            chosen(app, &steps).map_or_else(
+                || "whole plan".to_string(),
+                |step| format!("step {}", step.number)
+            )
+        ),
+        Input::PlanAnswer => format!(
+            "Your answer to the architect · {} · question {}",
+            r.plan.architect.cli,
+            app.focus + 1
+        ),
+        Input::Prompt => format!("Message for {}", target(app, &steps)),
+        Input::Browse => String::new(),
+    };
+    let mut frame = Block::bordered()
+        .border_type(if browse {
+            BorderType::Rounded
+        } else {
+            BorderType::Thick
+        })
+        .border_style(if browse { accent() } else { highlight() });
+    if !browse {
+        frame = frame.title(format!(" {title} "));
+    }
+    f.render_widget(frame, Rect::new(x, h - 4 - extra, width, 3 + extra));
+    let c = app.conversations.get(&app.session());
+    let empty = !browse && app.entry.is_empty();
+    let msg = if empty && matches!(app.input, Input::Answer(_) | Input::PlanAnswer) {
+        "▏Type your answer, then press Enter".into()
     } else if let Some(example) = app.example_request() {
         format!("▏{example}")
-    } else if app.input == Input::Revision && app.entry.is_empty() {
-        "▏Describe a change, e.g. add a documentation review before sign-off".into()
-    } else if app.input == Input::Browse && r.phase == Phase::Paused && questions > 0 {
-        "w continue the run to answer pending questions   ·   ! read questions".into()
-    } else if app.input == Input::Browse && app.archived {
-        "Archived revision · → next revision".into()
-    } else if app.input == Input::Browse
-        && let Some(chat) = c.filter(|s| !s.draft.is_empty())
-    {
-        format!("Draft · {}", chat.draft)
-    } else if app.input == Input::Browse && r.phase != Phase::Running {
+    } else if empty && app.input == Input::Revision {
+        "▏Describe a change, for example: add a documentation review before sign-off".into()
+    } else if empty && app.input == Input::Approval {
+        format!(
+            "▏Type {}, then press Enter to approve and start",
+            &app.expected[..8]
+        )
+    } else if empty && app.input == Input::Prompt {
+        "▏Type a message, then press Enter".into()
+    } else if empty && app.input == Input::Filter {
+        "▏Type a part of a name, then press Enter".into()
+    } else if empty {
+        "▏Name = instructions, or the path of a Markdown file".into()
+    } else if browse && r.phase == Phase::Paused && questions > 0 {
+        "Press w to continue the run. Then you can answer the questions.".into()
+    } else if browse && halt(r).is_some() {
+        "Press l to read the reason. Then press w to continue, or R to change the plan".into()
+    } else if browse && app.view == View::Questions && questions > 0 {
+        "Press Enter to answer this question".into()
+    } else if browse && app.archived {
+        "This revision is history. Press → for the next one.".into()
+    } else if browse && let Some(chat) = c.filter(|s| !s.draft.is_empty()) {
+        format!("Draft: {}", chat.draft)
+    } else if browse && r.phase != Phase::Running {
         if app.demo() {
-            "R Revise with AI   ·   try a sample change offline".into()
+            "Press R to try a change of the plan with a prompt".into()
         } else if let Some(draft) = app
             .revision_drafts
             .get(&app.revision_key())
             .filter(|v| !v.is_empty())
         {
-            format!("R resume revision · {draft}")
+            format!("Press R to go on with your change: {draft}")
         } else {
-            "R Revise with AI   ·   describe a flow change   ·   E edit manually".into()
+            "Press R to change the plan with a prompt, or E to edit it".into()
         }
-    } else if app.input == Input::Browse {
-        "Press / to prompt this agent".into()
     } else {
-        let (left, right) = app.entry.split_at(app.cursor());
-        let budget = usize::from(w - 7);
-        let mut start = left.len();
-        let mut width = 0;
-        for (i, ch) in left.char_indices().rev() {
-            width += unicode_width::UnicodeWidthChar::width(ch).unwrap_or_default();
-            if width > budget {
-                break;
-            }
-            start = i;
-        }
-        format!("{}▏{right}", &left[start..])
+        format!("Press / to write to {}", target(app, &steps))
     };
-    put(
-        f,
-        1,
-        h - 4,
-        w - 2,
-        &format!("› {msg}"),
-        if waiting.is_some() || planning.is_some() {
-            highlight()
-        } else if app.input == Input::Browse && !app.archived && r.phase != Phase::Running {
-            secondary()
-        } else if app.input == Input::Browse {
-            dim()
+    let style = if asked {
+        highlight()
+    } else if typing {
+        bold()
+    } else {
+        dim()
+    };
+    let rows = if boxed.is_empty() { vec![msg] } else { boxed };
+    for (i, row) in rows.iter().skip(first).take(3).enumerate() {
+        let mark = if first + i == 0 { "› " } else { "  " };
+        // A fourth row means that the last shown row is not the end.
+        let more = if asked && i == 2 && rows.len() > 3 {
+            "…"
         } else {
-            bold()
-        },
-    );
-    let note = if !app.note.is_empty() {
-        app.note.as_str()
-    } else if waiting.is_some() {
-        "Enter to answer   →   type your reply   →   Enter to send"
-    } else if app.input == Input::PlanAnswer {
-        "Enter previews what goes to the architect. Y sends the request."
-    } else if app.example_request().is_some() {
-        "Enter previews this example · type a different instruction to add a note"
-    } else if app.input == Input::Revision && app.demo() {
-        "Offline example · custom text adds a literal note · no model is called"
-    } else if app.input == Input::Revision {
-        "Enter previews the request. Y sends it. Review the new flow before saving."
-    } else if planning.is_some() {
-        "Enter to answer   →   type your reply   →   Enter to preview   →   Y to send"
-    } else if matches!(app.input, Input::Answer(_)) {
-        "Your reply will be attached to this question."
-    } else {
-        r.events
-            .last()
-            .and_then(|v| v.split_once("  "))
-            .map_or("", |(_, text)| text)
-    };
-    put(f, 1, h - 3, w - 2, note, highlight());
+            ""
+        };
+        let text = lanes::fit(&format!("{mark}{row}{more}"), usize::from(width) - 4);
+        put(f, x + 2, h - 3 - extra + i as u16, width - 4, &text, style);
+    }
+    let key = |key: &str, label: &str| (key.to_string(), label.to_string());
     let keys = match app.input {
-        Input::Answer(_) => "Enter send answer   Esc keep draft   Ctrl-U clear   ↑/↓ read question",
-        Input::Revision | Input::PlanAnswer => {
-            "Enter preview   Esc keep draft   ←/→ edit   Ctrl-U clear"
+        Input::Answer(_) => vec![
+            key("Enter", "send"),
+            key("Esc", "keep the draft"),
+            key("↑/↓", "read the question"),
+            key("Ctrl+U", "clear"),
+        ],
+        Input::Revision | Input::PlanAnswer => vec![
+            key("Enter", "preview"),
+            key("Esc", "keep the draft"),
+            key("←/→", "move"),
+            key("Ctrl+U", "clear"),
+        ],
+        Input::Approval => vec![
+            key("Enter", "approve and start"),
+            key("↑/↓", "scroll"),
+            key("Esc", "cancel"),
+        ],
+        Input::Prompt => vec![
+            key("Enter", "send"),
+            key("↑/↓", "other step"),
+            key("Shift+↑/↓", "earlier messages"),
+            key("Esc", "back"),
+            key("Ctrl+U", "clear"),
+        ],
+        Input::Filter | Input::Skill => vec![
+            key("Enter", "done"),
+            key("Esc", "cancel"),
+            key("Ctrl+U", "clear"),
+        ],
+        Input::Browse => {
+            let all = [key("?", "all keys"), key("q", "quit")];
+            let mut keys = match app.view {
+                _ if app.archived => vec![key("←/→", "revision"), key("d", "patch")],
+                _ if planning.is_some() && app.view != View::Questions => vec![
+                    key("Enter", "answer"),
+                    key("!", "all questions"),
+                    key("R", "change the plan"),
+                ],
+                View::Skills => vec![
+                    key("↑/↓", "select"),
+                    key("Space", "on or off"),
+                    key("+", "add"),
+                    key("d", "remove"),
+                    key("Esc", "back"),
+                ],
+                View::Questions if questions == 0 => vec![key("Esc", "board")],
+                View::Questions if r.phase == Phase::Paused => vec![
+                    key("↑/↓", "question"),
+                    key("w", "continue"),
+                    key("Esc", "board"),
+                ],
+                View::Questions => vec![
+                    key("Enter", "answer"),
+                    key("↑/↓", "question"),
+                    key("Esc", "board"),
+                ],
+                View::Messages => vec![
+                    key("Enter", "reply"),
+                    key("↑/↓", "message"),
+                    key("F", "filter"),
+                    key("u", "open only"),
+                    key("h", "hold"),
+                    key("Esc", "board"),
+                ],
+                _ if waiting.is_some() => vec![key("Enter", "answer")],
+                _ => match r.phase {
+                    Phase::Review => vec![key("a", "approve"), key("R", "change the plan")],
+                    Phase::Blocked | Phase::Declined => vec![
+                        key("R", "change the plan"),
+                        key("l", "activity"),
+                        key("d", "patch"),
+                    ],
+                    Phase::Ready => vec![
+                        key("d", "patch"),
+                        key("v", "review"),
+                        key("R", "change the plan"),
+                    ],
+                    Phase::Cancelled => vec![key("l", "activity"), key("d", "patch")],
+                    Phase::Paused if halt(r).is_some() => vec![
+                        key("w", "continue"),
+                        key("l", "activity"),
+                        key("x", "cancel"),
+                    ],
+                    Phase::Paused => vec![key("w", "continue"), key("x", "cancel")],
+                    Phase::Running if app.demo() => {
+                        vec![key("Space", "next demo step"), key("r", "reset")]
+                    }
+                    Phase::Running => {
+                        vec![key("/", "message"), key("z", "pause"), key("x", "cancel")]
+                    }
+                },
+            };
+            if matches!(app.view, View::Board | View::Map | View::Order) {
+                // "1 step" would read as a count, so one step gets a verb.
+                keys.push(match steps.len() {
+                    1 => key("1", "select the step"),
+                    n => key(&format!("1–{n}"), "step"),
+                });
+                let arrows = ["step", "scroll"][usize::from(app.view == View::Board)];
+                keys.push(key("↑/↓", arrows));
+            }
+            keys.push(key("Tab", "next view"));
+            keys.push(key("Ctrl+P", "commands"));
+            keys.extend(all);
+            keys
         }
-        Input::Approval => "Enter approve & run   Esc cancel   ↑/↓ scroll",
-        Input::Prompt => "Enter send   ↑/↓ agent   Shift+↑/↓ history   Esc back   Ctrl-U clear",
-        Input::Browse if app.archived => {
-            "Read-only history   ←/→ revision   p plan   d diff   M messages   q quit"
-        }
-        Input::Browse => match app.view {
-            _ if planning.is_some() && app.view != View::Questions => {
-                "Enter answer planner   ! all questions    R revise    E edit manually"
-            }
-            View::Skills => "↑/↓ select   Space toggle   + add   d remove   J/K scroll   Esc back",
-            View::Questions if questions == 0 => "Esc map    M messages",
-            View::Questions if r.phase == Phase::Paused => {
-                "↑/↓ select question    w continue    Esc map"
-            }
-            View::Questions => "↑/↓ select question   Enter to answer   Esc map",
-            View::Messages => {
-                "↑/↓ select   Enter reply   F filter   u unresolved   h hold/release   Esc map"
-            }
-            _ => match r.phase {
-                Phase::Review => "1–9 part   ↑/↓ agent   ←/→ history   R revise   a approve",
-                Phase::Blocked | Phase::Declined => "R revise   l activity   d diff   v brief",
-                Phase::Ready => "Ready for human review   d diff   v brief   t session   R revise",
-                _ if app.demo() => "Space step   ←/→ history   r reset   ↑/↓ agent   ! questions",
-                _ => "z pause  w continue  t resume CLI  x cancel  l activity",
-            },
-        },
-        _ => "Enter submit   Esc cancel   Ctrl-U clear",
     };
-    put(f, 1, h - 2, w - 2, keys, bold());
-    put(
-        f,
-        1,
-        h - 1,
-        w - 2,
-        if matches!(
-            app.input,
-            Input::Answer(_) | Input::Revision | Input::PlanAnswer
-        ) {
-            "←/→ move cursor   Ctrl+A start   Ctrl+E end   Ctrl+P commands"
-        } else if !app.demo() && r.phase != Phase::Running {
-            "Ctrl+P commands   / revise   ! questions   M messages   ? keys   q detach"
-        } else {
-            "Ctrl+P commands   / prompt   ! questions   M messages   ? keys   q detach"
-        },
-        dim(),
-    );
+    hints(f, x, h - 1, width, keys);
 }

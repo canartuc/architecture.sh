@@ -1,50 +1,50 @@
- architecture.sh   /   Markdown review brief                                                                                                          DEMO · r1 · Running
+  Markdown review brief · revision 1 · offline demo                                                                                     Board   Map   Plan   Messages   Questions
 
- ARCHITECT                      │ g Architecture  o Order  p Plan  M Messages  ! Questions                                                                         1 open · !
-   Claude Code                  │
-                                │ Question #3   ·   Claude Code   ·   write
-   DESIGN                       │
-   Brief template               │ Should the summary compare against main or the last release?
-    Design    claude ✅ Passed  │
-   ANALYSIS                     │ Requested answer   Comparison base
-   Change summary               │
-    Build     claude 🙋 YOU     │ Evidence   None
-    Review    codex  ⏳ Pending │
-   DELIVERY                     │
-   Brief assembly               │
-    Build     codex  🏃 Running │
-   REVIEW                       │
-   Evidence check               │
-    Security  codex  ⏳ Pending │
-    Sign-off  claude ⏳ Pending │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-                                │
-  Reply to write · question #3 · Enter to send ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
- › ▏Type your answer here
- Your reply will be attached to this question.
- Enter send answer   Esc keep draft   Ctrl-U clear   ↑/↓ read question
- ←/→ move cursor   Ctrl+A start   Ctrl+E end   Ctrl+P commands
+  One step needs your answer.
+  The questions that wait for your answer.
+
+  Question from step 2 · Claude Code
+
+  Should the summary compare against main or the last release?
+
+  Wanted answer: Comparison base
+
+  Files: none
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ┏ Your answer to step 2 · question #3 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+  ┃ › ▏Type your answer, then press Enter                                                                                                                                        ┃
+  ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
+  Enter send   Esc keep the draft   ↑/↓ read the question   Ctrl+U clear

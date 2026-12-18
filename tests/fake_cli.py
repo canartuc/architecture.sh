@@ -285,6 +285,14 @@ elif mode == "coordinate":
     # A cheap model once returned the name of the list in place of a job ID.
     assert "copy one job ID out of the ready array" in payload["instructions"]
     assert "ready" not in payload["ready"]
+    # A cheap model once held the run for a question that it could not answer.
+    assert "return no action and no message: the question then goes to the human" in payload["instructions"]
+    assert "A job that waits for an answer is not a problem" in payload["instructions"]
+    assert "resolve holds only IDs of questions that you asked" in payload["instructions"]
+    # A reason is text for the human, who knows a job by its step number.
+    assert "name a job as step and its number, never by its ID" in payload["instructions"]
+    assert sorted(payload["steps"].values()) == list(range(1, len(payload["jobs"]) + 1))
+    assert set(payload["steps"]) == {job["id"] for job in payload["jobs"]}
     if case in ["pause-during", "newhead"]:
         time.sleep(2)
     result = {
@@ -339,7 +347,11 @@ elif mode == "coordinate":
         if not reading.exists():
             reading.touch()
             time.sleep(2)
-    if case in ["ask-lead", "pause-inbox"] and payload["inbox"]:
+    kinds = [action["kind"] for action in result["actions"]]
+    if case == "ask-soft" and kinds == ["summarize"] and not payload["inbox"]:
+        # A model once closed a thread of a step in its last reply.
+        result["resolve"] = [1]
+    if case in ["ask-lead", "ask-soft", "pause-inbox"] and payload["inbox"]:
         assert payload["inbox"][0]["from"] == "design"
         result.update(
             actions=[],
@@ -375,6 +387,13 @@ elif mode == "work":
     assert bounds["minItems"] == bounds["maxItems"] == len(checks)
     # The rule for check results names the number this job expects.
     assert f"The length of assignment.checks is {len(checks)}." in payload["instructions"]
+    # A model once waited on a question with no wanted answer, and one
+    # returned a sent message a second time.
+    assert "a question with an empty required does not make you wait" in payload["instructions"]
+    assert "do not return it again in messages" in payload["instructions"]
+    # A model once waited for the writer after the human answered for it.
+    assert "the architect or the human answers for a job that cannot" in payload["instructions"]
+    assert "Resolve only a question that you asked." in payload["instructions"]
     assert "never an excerpt, a patch or a placeholder" in payload["instructions"]
     assert "Address a message to the id of an entry in recipients" in payload["instructions"]
     result = {
@@ -417,6 +436,8 @@ elif mode == "work":
         time.sleep(2)
     if job == "design" and case == "badwait":
         result["waiting"] = True
+    if job == "design" and case == "nowait":
+        result.update(waiting=True, edits=[])
     if job == "design" and case == "sensitive":
         result["evidence"] = "secret=hidden"
     if job == "design" and case == "mute":
@@ -424,7 +445,7 @@ elif mode == "work":
         result["evidence"] = " "
     if (
         job == "design"
-        and case in ["ask", "escalate", "ask-lead", "pause-inbox"]
+        and case in ["ask", "escalate", "ask-lead", "ask-soft", "pause-inbox"]
         and not payload["inbox"]
     ):
         recipient = {"ask": "human", "escalate": "signoff"}.get(case, "architect")
@@ -436,7 +457,8 @@ elif mode == "work":
                     "key": "human1",
                     "kind": "question",
                     "body": "Which base?",
-                    "required": "base",
+                    # A model once waited on a question with no wanted answer.
+                    "required": "" if case == "ask-soft" else "base",
                     "to": recipient,
                     "reply_to": 0,
                     "artifacts": [],
@@ -445,7 +467,7 @@ elif mode == "work":
         )
     if (
         job == "design"
-        and case in ["ask", "escalate", "ask-lead", "pause-inbox"]
+        and case in ["ask", "escalate", "ask-lead", "ask-soft", "pause-inbox"]
         and payload["inbox"]
     ):
         assert any(
@@ -492,6 +514,10 @@ elif mode == "work":
             }
             assert rpc("send", req) == rpc("send", req)
             result.update(waiting=True, edits=[])
+            if case == "same":
+                # A model once returned a sent message again in other words.
+                again = dict(req, body="Do empty exports keep the headers?")
+                result["messages"] = [again]
         elif job == "write":
             for _ in range(60):
                 inbox = rpc("inbox", {})
