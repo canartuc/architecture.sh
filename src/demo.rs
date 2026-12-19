@@ -22,6 +22,7 @@ pub fn suggestion(r: &Run, change: ChangeRequest) -> Result<Run> {
             name: "Handoff".into(),
             slice: "Review".into(),
             purpose: "Present the verified brief for the final decision.".into(),
+            state: Some(crate::options::Origin::New),
         });
         p.edges.push(Edge {
             from: "evidence".into(),

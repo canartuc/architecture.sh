@@ -54,7 +54,7 @@ def press(*keys):
 
 
 def screens():
-    """The board, and the board with the map. The two hold each color of a theme."""
+    """The board, and the board with the architecture. The two hold each color of a theme."""
     board = split(wait("A boxed number is the place"))
     press("g")
     chart = split(wait("Each box is a part of the solution."))

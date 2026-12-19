@@ -1,4 +1,4 @@
-  Markdown review brief · revision 1 · offline demo                                     Board   Map   Plan   Messages
+  Markdown review brief · revision 1 · offline demo                            Board   Architecture   Plan   Messages
 
   One step needs your answer.
   A boxed number is the place of a step in the order. A card moves to the right as its step makes progress.

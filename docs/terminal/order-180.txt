@@ -1,4 +1,4 @@
-  Markdown review brief · revision 1 · offline demo                                                                                         Board   Map   Plan   Messages   Order
+  Markdown review brief · revision 1 · offline demo                                                                                Board   Architecture   Plan   Messages   Order
 
   One step is working.
   An arrow goes from a step to the step that waits for it.

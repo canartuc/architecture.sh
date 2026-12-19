@@ -486,6 +486,7 @@ mod tests {
                 }
                 let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
                 let mut app = App::new(crate::demo::sample().unwrap(), None, None);
+                app.view = View::Board;
                 app.sel = 2;
                 // The board: the card of the selected step has a heavy border.
                 terminal
@@ -499,31 +500,35 @@ mod tests {
                 assert!(board.iter().filter(heavy).all(|c| c.fg == palette.0[4]));
                 assert_eq!(board.iter().filter(heavy).count(), 1);
                 assert!(board.iter().all(|cell| palette.0[2..].contains(&cell.fg)));
-                app.view = View::Map;
-                terminal
-                    .draw(|f| {
-                        dashboard(f, &app);
-                        palette.apply(f);
-                    })
-                    .unwrap();
-                let all = &terminal.backend().buffer().content;
-                // A wide mark covers the next cell, which is never sent.
-                let cells: Vec<_> = (0..all.len())
-                    .filter(|&i| i == 0 || all[i - 1].symbol().width() < 2)
-                    .map(|i| &all[i])
-                    .collect();
-                assert!(cells.len() < all.len());
-                assert!(
-                    cells
-                        .iter()
-                        .any(|cell| cell.symbol() == "╔" && cell.fg == palette.0[8])
-                );
-                assert!(
-                    cells
-                        .iter()
-                        .all(|cell| cell.bg == palette.0[0] || cell.bg == palette.0[1])
-                );
-                assert!(cells.iter().all(|cell| palette.0[2..].contains(&cell.fg)));
+                // The architecture and the order: the selected box has a
+                // double border, and the order has the marks of the states.
+                for view in [View::Map, View::Order] {
+                    app.view = view;
+                    terminal
+                        .draw(|f| {
+                            dashboard(f, &app);
+                            palette.apply(f);
+                        })
+                        .unwrap();
+                    let all = &terminal.backend().buffer().content;
+                    // A wide mark covers the next cell, which is never sent.
+                    let cells: Vec<_> = (0..all.len())
+                        .filter(|&i| i == 0 || all[i - 1].symbol().width() < 2)
+                        .map(|i| &all[i])
+                        .collect();
+                    assert_eq!(cells.len() < all.len(), view == View::Order);
+                    assert!(
+                        cells
+                            .iter()
+                            .any(|cell| cell.symbol() == "╔" && cell.fg == palette.0[8])
+                    );
+                    assert!(
+                        cells
+                            .iter()
+                            .all(|cell| cell.bg == palette.0[0] || cell.bg == palette.0[1])
+                    );
+                    assert!(cells.iter().all(|cell| palette.0[2..].contains(&cell.fg)));
+                }
             }
             assert_eq!(signatures.len(), 10);
         }

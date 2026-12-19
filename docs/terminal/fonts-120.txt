@@ -1,31 +1,31 @@
-  Markdown review brief · revision 1 · offline demo                                     Board   Map   Plan   Messages
+  Markdown review brief · revision 1 · offline demo                            Board   Architecture   Plan   Messages
 
   This plan waits for your approval.
-  Each box is a part of the solution. An arrow is a relationship that the architect named.
+  Each box is a part of the solution. An arrow says what goes from one part to the other.
 
-                ╭──────────────────────────────────╮               ╭──────────────────────────────────╮
-                │          Brief template          │   sections    │          Change summary          │
-                │              step 1              │──────────────▶│            steps 2, 3            │
-                │            ⏳ Waiting            │               │            ⏳ Waiting            │
-                ╰─────────────╭──────────────────────────────────────────────────────────╮────────────╯
-                              │ Font preference                                          │ Markdown
-                              │                                                          │
-                              │ › 1 JetBrains Mono Nerd Font default                     │
-                              │   2 Fira Code Nerd Font                                  │
-                              │   3 CaskaydiaCove Nerd Font                              │
-                ╭─────────────│   4 JetBrains Mono                                       │────────────╮
-                │          Evi│   5 Fira Code                                            │ly          │
-                │            s│   6 Cascadia Code                                        │            │
-                │             │   7 IBM Plex Mono                                        │            │
-                ╰─────────────│   0 Use terminal font                                    │────────────╯
-                              │                                                          │
-  Build a Markdown review brie│ i install for this user                                  │ the final decision to the
-  human.                      │ Profile font · JetBrainsMono Nerd Font                   │
-  Asked for Claude Code / defa│ Your terminal controls the live font.                    │
-  Brief template → Change summ│                                                          │
-  Change summary → Brief assem│ ↑/↓ choose    Enter save    Esc cancel                   │
-  Brief assembly → Evidence ch╰──────────────────────────────────────────────────────────╯
-  Evidence check → Change summary   ·   feedback
+    ╭───────────────────────────╮            ╭───────────────────────────╮            ╭───────────────────────────╮
+    │      Brief template       │  sections  │      Change summary       │  Markdown  │      Brief assembly       │
+    │            new            │───────────▶│            new            │───────────▶│            new            │
+    │          step 1           │            │        steps 2, 3         │            │          step 4           │
+    ╰─────────────────────────╭──────────────────────────────────────────────────────────╮────────────────────────╯
+                              │ Font preference                                          │          │    links
+                              │                                                          │          │
+                              │ › 1 JetBrains Mono Nerd Font default                     │─────┐    ▼
+                              │   2 Fira Code Nerd Font                                  │────────────────────────╮
+                              │   3 CaskaydiaCove Nerd Font                              │   Evidence check       │
+                              │   4 JetBrains Mono                                       │         new            │
+                              │   5 Fira Code                                            │     steps 5, 6         │
+                              │   6 Cascadia Code                                        │────────────────────────╯
+                              │   7 IBM Plex Mono                                        │
+  Build a Markdown review brie│   0 Use terminal font                                    │ the final decision to the
+  human.                      │                                                          │
+  Brief template → Change summ│ i install for this user                                  │
+  Change summary → Brief assem│ Profile font · JetBrainsMono Nerd Font                   │
+  Brief assembly → Evidence ch│ Your terminal controls the live font.                    │
+  Evidence check → Change summ│                                                          │
+  Git snapshot → Change summar│ ↑/↓ choose    Enter save    Esc cancel                   │
+                              ╰──────────────────────────────────────────────────────────╯
+
 
 
 
@@ -33,4 +33,4 @@
   ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Press R to try a change of the plan with a prompt                                                              │
   ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  a approve   R change the plan   1–6 step   ↑/↓ step   Tab next view   Ctrl+P commands   ? all keys   q quit
+  a approve   R change the plan   1–6 step   ↑/↓ part   Tab next view   Ctrl+P commands   ? all keys   q quit

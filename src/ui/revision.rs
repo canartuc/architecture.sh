@@ -203,7 +203,7 @@ impl Preview<'_> {
         let x = if w >= 100 { 2 } else { 1 };
         let width = w - 2 * x;
         let tabs = [
-            ("Map", self.view == View::Map),
+            ("Architecture", self.view == View::Map),
             ("Order", self.view == View::Order),
             ("Changes", self.view == View::Diff),
             ("Plan", self.view == View::Plan),
@@ -222,16 +222,19 @@ impl Preview<'_> {
         put(f, x, 3, width, rule, dim());
         let mut y = 5;
         let mut text = &self.changes;
-        if matches!(self.view, View::Map | View::Order) {
+        let p = &r.plan.proposal;
+        let job = &p.jobs[self.index];
+        if self.view == View::Map {
+            // The box of the selected step, on one screen.
+            let boxes = graph::spots(p);
+            let held = |b: &graph::Spot| b.parts.iter().any(|i| p.parts[*i].id == job.part);
+            let map_h = graph::height(boxes.len(), h - 13);
+            let area = Rect::new(x, y, width, map_h);
+            graph::draw(f, p, boxes.iter().position(held), area);
+            y += map_h + 1;
+        } else if self.view == View::Order {
             let map_h = (h - 13).min(19);
-            graph::draw(
-                f,
-                r,
-                &r.plan.proposal.jobs[self.index].id,
-                self.view == View::Order,
-                false,
-                Rect::new(x, y, width, map_h),
-            );
+            graph::order(f, r, &job.id, false, Rect::new(x, y, width, map_h));
             y += map_h + 1;
         } else if self.view == View::Plan {
             text = &self.full_plan;

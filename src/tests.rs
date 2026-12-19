@@ -1,4 +1,4 @@
-use super::{demo::*, model::*, state::*, store::*};
+use super::{demo::*, model::*, options::Origin, state::*, store::*};
 use anyhow::Result;
 fn approved() -> Run {
     let mut r = sample().unwrap();
@@ -1444,6 +1444,153 @@ fn a_job_waits_for_the_writer_of_each_file_that_it_reads() -> Result<()> {
 }
 
 #[test]
+fn a_job_gets_the_files_that_its_reply_means() -> Result<()> {
+    let mut plan = sample()?.plan;
+    // A plan with no defect stays as it is.
+    assert!(plan.proposal.files().is_empty());
+    // A small model lists a file that two writers only read in the paths of
+    // both, and in their references. The file keeps its one writer.
+    let mut reply = plan.proposal.clone();
+    for n in [1, 3] {
+        reply.jobs[n].paths.push("template.md".into());
+        reply.jobs[n].references.push("template.md".into());
+    }
+    // It leaves the paths of a job that does not write empty.
+    reply.jobs[2].references = std::mem::take(&mut reply.jobs[2].paths);
+    reply.jobs[4].paths.clear();
+    reply.jobs[4].needs.push("write".into());
+    reply.jobs[5].paths.clear();
+    let notes = reply.files();
+    let both = "because its references name the same file";
+    let waits = "because it names no file and waits for";
+    assert_eq!(
+        notes,
+        [
+            format!("write only reads template.md, {both}"),
+            format!("assemble only reads template.md, {both}"),
+            "inspect reads SUMMARY.md, because the reply names its files in references only".into(),
+            format!("audit reads SUMMARY.md, REVIEW.md, {waits} inspect, assemble, write"),
+            format!("signoff reads SUMMARY.md, REVIEW.md, {waits} audit"),
+        ]
+    );
+    assert_eq!(reply.jobs[1].paths, ["SUMMARY.md"]);
+    assert_eq!(reply.jobs[1].references, ["template.md"]);
+    assert_eq!(reply.jobs[2].paths, ["SUMMARY.md"]);
+    assert!(reply.jobs[2].references.is_empty());
+    // A second pass finds nothing, and the plan is valid.
+    assert!(reply.files().is_empty());
+    plan.proposal = reply;
+    plan.validate()?;
+    // It names a new file in the outputs of its writer only. A job that
+    // waits for that writer and names no file reads the new file.
+    let mut reply = sample()?.plan.proposal;
+    assert_eq!(reply.jobs[3].outputs, ["REVIEW.md"]);
+    reply.jobs[3].paths.clear();
+    reply.jobs[3].references.push("REVIEW.md".into());
+    reply.jobs[2].paths.clear();
+    reply.jobs[2].needs = vec!["assemble".into()];
+    assert_eq!(
+        reply.files(),
+        [
+            "assemble writes REVIEW.md, because the reply names its files in outputs only",
+            "inspect reads REVIEW.md, because it names no file and waits for assemble",
+        ]
+    );
+    assert_eq!(reply.jobs[3].paths, ["REVIEW.md"]);
+    assert!(reply.jobs[3].references.is_empty());
+    // Two writers of a file that neither names in its references stay, and
+    // so does a writer that has no other file. The app cannot say which
+    // job writes there, so the plan is refused with the names of both.
+    let mut twice = sample()?.plan;
+    twice.proposal.jobs[3].paths = vec!["SUMMARY.md".into()];
+    twice.proposal.jobs[3].references = vec!["SUMMARY.md".into()];
+    assert!(twice.proposal.files().is_empty());
+    let error = twice.validate().unwrap_err().to_string();
+    assert!(error.starts_with("Overlapping writes at SUMMARY.md. The jobs write and assemble"));
+    // A job with no file and no job to wait for has no repair. The refusal
+    // names the job and the rule, and so does the refusal of a path.
+    let mut bare = sample()?.plan;
+    bare.proposal.jobs[0].paths.clear();
+    bare.proposal.jobs[0].outputs = vec!["A template".into()];
+    assert!(bare.proposal.files().is_empty());
+    let error = bare.validate().unwrap_err().to_string();
+    let rule = "Each job needs one file or more in paths.";
+    assert_eq!(error, format!("The job design names no file. {rule}"));
+    bare.proposal.jobs[0].paths = vec!["src/".into()];
+    let error = bare.validate().unwrap_err().to_string();
+    let rule = "A path is a relative file path with letters, digits and . _ - @ + only, and with no protected name such as .git or .env.";
+    assert_eq!(
+        error,
+        format!("The job design names the path \"src/\". {rule}")
+    );
+    Ok(())
+}
+
+#[test]
+fn two_writers_of_one_file_become_one_job() -> Result<()> {
+    let mut plan = sample()?.plan;
+    assert!(plan.proposal.join().is_empty());
+    let why = "because both write SUMMARY.md and a file has one writer";
+    // Two parts of a high level share a file, and the architect gives each
+    // a job that writes it. The first of two jobs with no order stays.
+    let mut reply = plan.proposal.clone();
+    reply.jobs[3].paths.push("SUMMARY.md".into());
+    reply.jobs[3].references.push("template.md".into());
+    let tasks = [reply.jobs[1].task.clone(), reply.jobs[3].task.clone()];
+    let notes = reply.join();
+    let work = "write also does the work of assemble for Brief assembly";
+    assert_eq!(notes, [format!("{work}, {why}")]);
+    let ids: Vec<_> = reply.jobs.iter().map(|j| j.id.as_str()).collect();
+    assert_eq!(ids, ["design", "write", "inspect", "audit", "signoff"]);
+    let job = &reply.jobs[1];
+    assert_eq!(job.task, tasks.join(" "));
+    assert_eq!(job.paths, ["SUMMARY.md", "REVIEW.md"]);
+    assert_eq!(job.references, ["template.md"]);
+    assert_eq!(job.outputs, ["SUMMARY.md", "REVIEW.md"]);
+    assert_eq!(job.needs, ["design"]);
+    // The job that waited for the other job waits for the job that stays.
+    assert_eq!(reply.jobs[3].needs, ["inspect", "write"]);
+    assert!(reply.join().is_empty());
+    plan.proposal = reply;
+    plan.settings.remove("assemble");
+    plan.validate()?;
+    // The review says that the part has no step, and the note says why.
+    let line = "- Delivery / Brief assembly — Present the brief to its reviewer. · new · no step\n";
+    assert!(plan.summary().contains(line));
+    // The job that the other waits for stays, also when it is the later one.
+    let mut reply = sample()?.plan.proposal;
+    reply.jobs[3].paths.push("SUMMARY.md".into());
+    reply.jobs[1].needs.push("assemble".into());
+    let notes = reply.join();
+    let work = "assemble also does the work of write for Change summary";
+    assert_eq!(notes, [format!("{work}, {why}")]);
+    let ids: Vec<_> = reply.jobs.iter().map(|j| j.id.as_str()).collect();
+    assert_eq!(ids, ["design", "inspect", "assemble", "audit", "signoff"]);
+    assert_eq!(reply.jobs[2].paths, ["REVIEW.md", "SUMMARY.md"]);
+    assert_eq!(reply.jobs[2].needs, ["design"]);
+    assert_eq!(reply.jobs[1].needs, ["assemble"]);
+    assert_eq!(reply.jobs[3].needs, ["inspect", "assemble"]);
+    // Two jobs of one part need no part name in the note.
+    let mut reply = sample()?.plan.proposal;
+    reply.jobs[2].writes = true;
+    let notes = reply.join();
+    assert_eq!(
+        notes,
+        [format!("write also does the work of inspect, {why}")]
+    );
+    assert_eq!(reply.jobs[3].needs, ["write", "assemble"]);
+    // A job between the two would wait for itself, so the plan has no
+    // repair. The refusal names the two writers.
+    let mut twice = sample()?.plan;
+    twice.proposal.jobs[3].paths.push("template.md".into());
+    twice.proposal.jobs[3].needs = vec!["write".into()];
+    assert!(twice.proposal.join().is_empty());
+    let error = twice.validate().unwrap_err().to_string();
+    assert!(error.starts_with("Overlapping writes at template.md. The jobs design and assemble"));
+    Ok(())
+}
+
+#[test]
 fn a_plan_names_how_it_differs_from_the_chosen_option() -> Result<()> {
     let choices = crate::options::sample()?.choices;
     let mut plan = sample()?.plan;
@@ -1458,57 +1605,99 @@ fn a_plan_names_how_it_differs_from_the_chosen_option() -> Result<()> {
     let text = plan.summary();
     assert!(text.contains("\nParts with no work in this plan · Review brief, Brief review\n"));
     assert!(text.contains("\nParts that option B does not have · Brief template, "));
-    // An architect also lists a part of the option with no job and with a
-    // relationship. The app leaves both out, and no other part.
+    // A plan holds the whole architecture of the chosen option. The app adds
+    // a part and a relationship that the architect left out, and says so.
+    let option = choices.get("A")?;
     let mut reply = sample()?.plan.proposal;
-    let mut idle = reply.parts[0].clone();
-    idle.id = "snapshot".into();
-    reply.parts.push(idle.clone());
-    idle.id = "extra".into();
-    reply.parts.push(idle);
-    let (count, links) = (reply.parts.len(), reply.edges.len());
-    for to in ["template", "extra"] {
-        reply.edges.push(Edge {
-            from: "snapshot".into(),
-            to: to.into(),
-            relation: "feeds".into(),
+    assert!(reply.mark(Some(option)).is_empty());
+    reply.parts.retain(|part| part.id != "snapshot");
+    reply.edges.retain(|edge| edge.from != "snapshot");
+    let notes = reply.mark(Some(option));
+    let why = "is in the architecture, because the plan left it out";
+    let part = format!("the part Git snapshot of option A {why}");
+    let link = format!("the relationship Git snapshot → Change summary of option A {why}");
+    assert_eq!(notes, [part, link]);
+    assert!(reply.mark(Some(option)).is_empty());
+    let added = reply.parts.last().unwrap();
+    assert_eq!(
+        (added.slice.as_str(), added.state),
+        ("Option A", Some(Origin::Existing))
+    );
+    assert_eq!(
+        added.purpose,
+        "A part of option A that the plan did not name."
+    );
+    assert_eq!(reply.edges.last().unwrap().relation, "changes");
+    // A repair never makes a plan larger than its limits. A plan that is
+    // full gets no part, and no relationship of a part that it does not have.
+    let mut full = sample()?.plan.proposal;
+    full.parts.retain(|part| part.id != "snapshot");
+    full.edges.retain(|edge| edge.from != "snapshot");
+    let spare = full.parts[0].clone();
+    for i in full.parts.len()..24 {
+        full.parts.push(Part {
+            id: format!("spare{i}"),
+            ..spare.clone()
         });
     }
-    reply.trim(choices.get("A")?);
-    let kept: Vec<_> = reply.parts.iter().map(|p| p.id.as_str()).collect();
-    assert_eq!(kept.len(), count - 1);
-    assert!(kept.contains(&"extra") && !kept.contains(&"snapshot"));
-    assert_eq!(reply.edges.len(), links);
-    // A part with work stays, also when the option says that it exists.
-    let mut busy = sample()?.plan.proposal;
-    busy.parts[0].id = "snapshot".into();
-    busy.jobs[0].part = "snapshot".into();
-    busy.trim(choices.get("A")?);
-    assert_eq!(busy.parts[0].id, "snapshot");
-    // An architect that leaves out a part of the option can still return a
-    // relationship of it. That relationship goes too. One with an ID that
-    // nobody knows stays, and the plan is then refused with the ID.
+    assert!(full.mark(Some(option)).is_empty());
+    assert_eq!((full.parts.len(), full.edges.len()), (24, 4));
+    let mut wired = sample()?.plan.proposal;
+    wired.edges.retain(|edge| edge.from != "snapshot");
+    let spare = wired.edges[0].clone();
+    wired.edges.resize(96, spare);
+    assert!(wired.mark(Some(option)).is_empty());
+    assert_eq!(wired.edges.len(), 96);
+    // A reply with no state gets one from its steps: a part that a step
+    // writes is changed, and each other part exists.
+    let mut bare = sample()?.plan.proposal;
+    bare.parts.iter_mut().for_each(|part| part.state = None);
+    let notes = bare.mark(None);
+    let said = "the architect gave no state for 5 of the parts, so the app set it from the steps";
+    assert_eq!(notes, [said]);
+    let states: Vec<_> = bare.parts.iter().map(|part| part.state.unwrap()).collect();
+    let (old, new) = (Origin::Existing, Origin::Changed);
+    assert_eq!(states, [new, new, new, old, old]);
+    // A part that a step writes is not an existing part.
+    bare.parts[0].state = Some(Origin::Existing);
+    let notes = bare.mark(None);
+    assert_eq!(
+        notes,
+        ["the part Brief template is changed, because a step writes in it"]
+    );
+    assert_eq!(bare.parts[0].state, Some(Origin::Changed));
+    // A new part with no step stays, and the review says that it has none.
+    // A part of an older plan has no state, and its line is as before.
+    let mut idle = sample()?.plan;
+    idle.proposal.jobs.retain(|job| job.part != "evidence");
+    idle.proposal
+        .jobs
+        .iter_mut()
+        .for_each(|job| job.needs.retain(|need| need != "audit"));
+    idle.proposal.parts[0].state = None;
+    idle.sync();
+    idle.validate()?;
+    let text = idle.summary();
+    assert!(text.contains(
+        "\n- Review / Evidence check — Verify links against the pinned revision. · new · no step\n"
+    ));
+    assert!(text.contains(
+        "\n- Source / Git snapshot — Hold the pinned revision that the brief cites. · existing\n"
+    ));
+    assert!(text.contains(
+        "\n- Design / Brief template — Define sections for evidence and pending checks.\n"
+    ));
+    assert_eq!(idle.proposal.steps("summary"), [2, 3]);
+    assert!(idle.proposal.steps("evidence").is_empty());
+    // A relationship with an ID that nobody knows refuses the plan.
     let mut loose = sample()?.plan;
-    let links = loose.proposal.edges.len();
-    for from in ["snapshot", "ghost"] {
-        loose.proposal.edges.push(Edge {
-            from: from.into(),
-            to: "template".into(),
-            relation: "feeds".into(),
-        });
-    }
-    loose.proposal.trim(choices.get("A")?);
-    assert_eq!(loose.proposal.edges.len(), links + 1);
+    loose.proposal.edges.push(Edge {
+        from: "ghost".into(),
+        to: "template".into(),
+        relation: "feeds".into(),
+    });
     let error = loose.validate().unwrap_err().to_string();
     assert_eq!(error, "Unknown part ghost");
-    // A changed or new part with no job is left out too, and the review
-    // then names it.
-    let mut one = sample()?.plan.proposal;
-    let mut idle = one.parts[0].clone();
-    idle.id = "brief".into();
-    one.parts.push(idle);
-    one.trim(choices.get("B")?);
-    assert!(one.parts.iter().all(|p| p.id != "brief"));
     // The plan of the sample works on each new part of option A, so the
     // review names no difference.
     plan.option = Some(choices.get("A")?.clone());
@@ -1574,10 +1763,19 @@ fn the_architect_gets_one_request_for_each_step_of_the_options() -> Result<()> {
     assert_eq!(choice["architecture"]["id"], "B");
     assert_eq!(choice["instructions"], plan["instructions"]);
     let rule = choice["architecture_instructions"].as_str().unwrap();
-    assert!(rule.contains("Each part that you return needs a job."));
+    assert!(rule.contains("Return each part of it with the same ID, name and state"));
+    assert!(rule.contains("Give each changed or new part a job that writes."));
     assert!(rule.contains("Add no other part and no stack item."));
-    assert!(rule.contains("give the job to one of them"));
+    assert!(rule.contains("give one job to one of them, and that job does the work of both"));
     assert!(rule.contains("A job ID must differ from each part ID"));
-    assert!(rule.contains("Return a relationship only between two parts that you return."));
+    // The plan holds the architecture at a high level, so that it fits one
+    // screen, and a review is a job and never a part.
+    let rule = plan["instructions"].as_str().unwrap();
+    assert!(rule.contains("Return 1 to 9 parts"));
+    assert!(rule.contains("each existing component that those parts use"));
+    assert!(
+        rule.contains("never a task, so a review or a test is a job on the part that it checks")
+    );
+    assert!(rule.contains("a state: new, changed or existing"));
     Ok(())
 }

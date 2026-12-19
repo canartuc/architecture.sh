@@ -375,7 +375,7 @@ def check_options(snapshots):
     press("c")
     (snapshots / "compare-120.txt").write_text(wait("# Compare the options"))
     press("g")
-    wait("1 Git snapshot")
+    assert "Git snapshot" in wait("↑/↓ part")
     press("Escape")
     wait("║ A  Template and checks")
     press("/", "Use one file", "Enter")
@@ -548,7 +548,12 @@ def check_large_flow():
     before = p.log.read_text()
     for w, h in [(80, 24), (114, 24), (120, 36), (180, 50)]:
         launch("--theme", "nord", "resume", key, w=w, h=h)
-        screen = wait("? all keys")
+        # A plan that waits for the approval opens on its architecture. 24
+        # parts are too many for one screen, so a box is a group of parts.
+        screen = wait("Each box is a group of parts")
+        assert "Checks" in screen and "24 parts" in screen and "Showing" not in screen
+        press("Escape")
+        screen = wait("A boxed number is the place of a step")
         # The lane counts its steps. The number of a card is its place.
         assert "48 steps" in screen and "1–48 step" in screen
         press("9")
@@ -559,9 +564,10 @@ def check_large_flow():
         assert "48" in screen.split("┏", 1)[1][:400], screen
         # The architect comes before step 1, and k goes back from it to the end.
         press("0", "k", "g")
-        assert "Showing" in wait("Step 48 of 48")
+        screen = wait("Checks · 24 parts · 48 steps")
+        assert "╔" in screen and "Showing" not in screen
         press("o")
-        wait("Step 48")
+        assert "Showing" in wait("Step 48 of 48")
         press("C", "8")
         wait("Solarized Light")
         press("Enter")
@@ -723,14 +729,31 @@ try:
         time.sleep(0.3)
         assert [line for line in capture().splitlines() if "│" not in line][:4] == fixed
         press("Up", "g")
-        screen = wait("Step 2 of 6")
-        assert "╔" in screen and "▶" in screen and "◀" in screen
-        # A box names the steps of its part where it has a line for them.
-        assert h == 24 or "steps 2, 3" in screen
-        assert "write" not in screen.replace("Writes", "")
+        # The architecture: each part with its state and its steps, on one
+        # screen. The box of the selected step has the double border.
+        # A small screen has no name on an arrow, so the relationships of
+        # the selected part get the rows under the drawing first.
+        named = "Change summary · new · steps 2, 3"
+        if h == 24:
+            named = "Git snapshot → Change summary · changes"
+        screen = wait(named)
+        assert "Evidence check → Change summary · feedback" in screen
+        assert "╔" in screen and "▶" in screen and "▲" in screen
+        assert "Architecture" in screen and "Showing" not in screen
+        for part in ["Brief template", "Brief assembly", "Evidence check", "Git snapshot"]:
+            assert part in screen, (part, screen)
+        assert "existing" in screen and "steps 5, 6" in screen and "↑/↓ part" in screen
+        # A small screen has the state of a part in the border of its box.
+        assert ("╭ existing ─" in screen) == (h == 24)
+        assert "write" not in screen
         (snapshots / f"map-{w}.txt").write_text(screen)
+        # The arrows go from part to part.
         press("Down")
-        wait("Step 3 of 6")
+        wait("Brief assembly · new · step 4")
+        press("Up")
+        wait(named)
+        press("3")
+        time.sleep(0.3)
         press("/", "question", "Down")
         wait("Message for step 4 · Codex")
         press("Up")
@@ -767,13 +790,35 @@ try:
     time.sleep(0.35)
     # Each of c, m and e says what it chose. A long task can push the
     # requested settings out of the detail pane. The sample has no model list.
+    # The keys of the skills and of the settings change the screen only. All
+    # of them are one revision, and the title says that it is not saved.
     press("c")
-    assert re.search(r"(Claude Code|Codex) / default / default · Revision \d+", wait(" · Revision "))
+    screen = wait(" · Revision 2 is not saved yet.")
+    assert re.search(r"(Claude Code|Codex) / default / default · Revision 2", screen)
+    assert "revision 2 · not saved" in screen and "offline demo" not in screen
     press("m", "e")
     wait("/ default / default · Nothing changed. The revision stays.")
     press("0", "p")
     wait("## Architecture")
     # A digit selects a step, and the board shows the selection.
+    press("3")
+    screen = wait("Your settings are revision 2. The app saves it when you approve")
+    assert "┏" in screen and "revision 2 · not saved" in screen
+    # The same key again chooses the saved settings, and nothing is left to save.
+    press("2", "s", "Space", "Escape")
+    time.sleep(0.4)
+    press("2", "c")
+    wait("The settings are as saved. Revision 1 stays.")
+    assert "revision 1 · offline demo" in capture()
+    press("c", "3")
+    wait("revision 2 · not saved")
+    # A key that does more than look saves the settings first.
+    press("a")
+    screen = wait("# Review of revision 2")
+    assert "Your settings are saved as revision 2." in screen
+    assert "revision 2 · offline demo" in screen
+    press("Escape")
+    time.sleep(0.4)
     press("3")
     assert "┏" in wait("A boxed number is the place of a step")
     press("g", "?")
@@ -938,8 +983,8 @@ try:
     press("Enter", "Enter")
     wait("Revision 2")
     press("6", "g")
-    screen = wait("Step 6 of 6")
-    assert "║           Handoff" in screen
+    screen = wait("Handoff · new · step 6")
+    assert "║          Handoff          ║" in screen
     press("r", "2", "s", "/")
     paste("my draft")
     wait("my draft")
@@ -1113,6 +1158,20 @@ try:
     press("T")
     wait("Editor cancelled")
     close()
+    # Each key of the settings changes the screen only. The store keeps the
+    # saved revision until the human leaves, and then gets one new revision.
+    launch("resume", manual)
+    wait("? all keys")
+    before = json.loads(p.run("inspect", manual))["revision"]
+    press("1", "m")
+    wait("is not saved yet.")
+    press("e", "2", "m", "e")
+    wait(f"revision {before + 1} · not saved")
+    assert json.loads(p.run("inspect", manual))["revision"] == before
+    press("q")
+    exited()
+    saved = json.loads(p.run("inspect", manual))
+    assert saved["revision"] == before + 1 and saved["phase"] == "Review", saved["revision"]
     editor = p.bin / "large-editor"
     editor.write_text(
         '#!/bin/sh\n/bin/dd if=/dev/zero of="$1" bs=2100000 count=1 2>/dev/null\n'

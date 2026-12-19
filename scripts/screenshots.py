@@ -238,7 +238,7 @@ def tour(home):
     try:
         yield "board", "archsh demo --question", demo.frame("Step 2 asks", "Needs you")
         demo.press("g")
-        yield "map", "g · map", demo.frame("Each box is a part", "Step 2 of 6")
+        yield "map", "g · architecture", demo.frame("Each box is a part", "Change summary · new · steps 2, 3")
         demo.press("o")
         yield "order", "o · order", demo.frame("An arrow goes from a step")
         demo.press("M")

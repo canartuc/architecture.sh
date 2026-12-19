@@ -170,7 +170,7 @@ impl Scope<'_> {
                 add("Architect", "Cycle reasoning effort", F(3));
             }
             Self::Revision => {
-                add("Preview", "Map of the proposal", Char('g'));
+                add("Preview", "Architecture of the proposal", Char('g'));
                 add("Preview", "Order of the proposal", Char('o'));
                 add("Preview", "Plan of the proposal", Char('p'));
                 add("Preview", "Changes of the proposal", Char('d'));
@@ -236,7 +236,7 @@ impl Scope<'_> {
                     add("Demo", "Reset the demo", Char('r'));
                 }
                 add("View", "Board", Esc);
-                add("View", "Map of the parts", Char('g'));
+                add("View", "Architecture of the solution", Char('g'));
                 add("View", "Order of the steps", Char('o'));
                 add("View", "Plan", Char('p'));
                 add("View", "Review as Markdown", Char('v'));

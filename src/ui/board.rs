@@ -290,10 +290,11 @@ impl Board {
                 panel(f, body, &text, &self.scroll);
             }
             Page::Map => {
-                // The map of an option needs eight rows above its text.
+                // The map of an option takes its rows first, eight or more.
                 let text = self.detail();
                 let rows: usize = text.lines().map(|l| wrap(l, w as usize).len()).sum();
-                let lines = (rows as u16 + 1).min(body.height.saturating_sub(10));
+                let need = graph::least(chosen.parts.len()).max(8);
+                let lines = (rows as u16 + 1).min(body.height.saturating_sub(need + 2));
                 let map = Rect::new(body.x, body.y + 1, w, body.height - lines - 2);
                 graph::sketch(f, chosen, self.focus, map);
                 let below = Rect::new(body.x, body.bottom() - lines, w, lines);

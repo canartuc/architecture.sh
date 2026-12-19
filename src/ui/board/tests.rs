@@ -133,9 +133,9 @@ fn the_comparison_and_the_map_are_pages_of_the_same_screen() {
     assert_eq!(board.page, Page::Map);
     let frame = scene(&board, 120, 34);
     for text in [
-        "1 Git snapshot",
+        "Git snapshot",
         "existing",
-        "5 Evidence check",
+        "Evidence check",
         "sections",
         "A · Template and checks · effort small",
         "Parts · 4 new · 1 existing",
@@ -152,10 +152,10 @@ fn the_comparison_and_the_map_are_pages_of_the_same_screen() {
     assert_eq!(board.focus, 4);
     press(&mut board, KeyCode::Char('2'));
     assert_eq!(board.focus, 0);
-    assert!(scene(&board, 120, 34).contains("2 Review brief"));
+    assert!(scene(&board, 120, 34).contains("Review brief"));
     // A small screen keeps eight rows for the map and gives the text the rest.
     let small = scene(&board, 60, 21);
-    assert!(small.contains("2 Review brief") && small.contains("B · One brief file"));
+    assert!(small.contains("Review brief") && small.contains("B · One brief file"));
     assert!(!small.contains("Stack · Markdown"));
     assert!(scene(&board, 60, 30).contains("Stack · Markdown"));
     assert_eq!(press(&mut board, KeyCode::Esc), Step::Stay);
@@ -299,4 +299,29 @@ fn a_changed_option_says_what_the_prompt_changed() {
     assert!(!frame.contains("~ changed by your prompt"));
     press(&mut board, KeyCode::Char('g'));
     assert!(scene(&board, 120, 34).contains("~ Changed by your prompt: nothing"));
+}
+#[test]
+fn a_long_note_keeps_its_last_words() {
+    // The refusal of a reply names its rule, so it can be longer than a row.
+    let mut board = Board::new(sample().unwrap());
+    let short = scene(&board, 100, 30);
+    board.note = "Overlapping writes at src/store.rs. The jobs build_stats and wire_command both write there, and each file has one writer".into();
+    let frame = scene(&board, 100, 30);
+    let rows: Vec<_> = frame.lines().map(str::trim).collect();
+    let first = rows
+        .iter()
+        .position(|r| r.starts_with("Overlapping writes at src/store.rs."));
+    assert_eq!(
+        rows[first.unwrap() + 1],
+        "each file has one writer",
+        "{frame}"
+    );
+    // The cards give the row to the note, and the box and the keys stay.
+    assert_eq!(frame.lines().last(), short.lines().last());
+    assert!(frame.contains("› Option A is selected."));
+    // A note of more than three rows shows its first three.
+    board.note = "word ".repeat(120);
+    let frame = scene(&board, 80, 24);
+    let noted = |row: &&str| row.trim().starts_with("word word");
+    assert_eq!(frame.lines().filter(noted).count(), 3);
 }

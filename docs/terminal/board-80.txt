@@ -1,4 +1,4 @@
- Markdown review brief · revision 1              Board   Map   Plan   Messages
+ Markdown review brief · revision 1     Board   Architecture   Plan   Messages
 
  One step needs your answer.
  A boxed number is the place of a step in the order.

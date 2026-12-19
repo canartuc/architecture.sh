@@ -134,6 +134,19 @@ try:
     part = jobs[0]["part"]
     assert f"Changed by the app · job {part} is now {renamed}, because a part has the ID {part}\n" in review
     assert "Changed by the app · inspect waits for write, because it reads SUMMARY.md\n" in review
+    # A job gets the files that its reply means, and the review says so.
+    files = {job["id"]: (job["paths"], job["references"]) for job in jobs}
+    assert files["write"] == (["SUMMARY.md"], ["empty.csv", "template.md"]), files
+    assert files["assemble"] == (["REVIEW.md"], ["empty.csv"]), files
+    assert files["audit"] == (["SUMMARY.md", "REVIEW.md"], []), files
+    assert files["signoff"] == (["REVIEW.md"], []), files
+    for repair in (
+        "write only reads template.md, because its references name the same file",
+        "assemble writes REVIEW.md, because the reply names its files in outputs only",
+        "audit reads SUMMARY.md, REVIEW.md, because it names no file and waits for inspect, assemble",
+        "signoff reads REVIEW.md, because the reply names its files in references only",
+    ):
+        assert f"Changed by the app · {repair}\n" in review, review
     for case in ("nohelp", "old", "nofeature", "api", "paginate"):
         p.env["FIXTURE"] = case
         p.run("models", "codex", ok=False)
@@ -289,12 +302,20 @@ try:
     assert p.run("choose", key, "A").strip() == key
     state = p.state(key)
     assert state["phase"] == "Review" and state["plan"]["option"]["id"] == "A"
-    # The fixture also returns the part that stays as it is, with no job. The
-    # plan leaves it out, and the review names no difference from option A.
-    assert "snapshot" not in [part["id"] for part in state["plan"]["proposal"]["parts"]]
+    # The fixture leaves out the part that stays as it is. The plan holds the
+    # whole architecture of the option, so the app adds the part and its
+    # relationship, and the review says so. It names no other difference.
+    parts = {part["id"]: part for part in state["plan"]["proposal"]["parts"]}
+    assert parts["snapshot"]["state"] == "existing" and parts["snapshot"]["slice"] == "Option A"
+    assert {"from": "snapshot", "to": "summary", "relation": "changes"} in state["plan"]["proposal"]["edges"]
     review = p.run("review", key)
     assert "Architecture A · Template and checks · effort small" in review
     assert "Parts with no work" not in review and "does not have" not in review
+    left = "of option A is in the architecture, because the plan left it out\n"
+    assert f"Changed by the app · the part Git snapshot {left}" in review
+    assert f"Changed by the app · the relationship Git snapshot → Change summary {left}" in review
+    assert "- Option A / Git snapshot — A part of option A that the plan did not name. · existing\n" in review
+    assert "- Design / Brief template — Define sections for evidence and pending checks. · new\n" in review
     # An option is a sketch. The sample plan works on no part of option B, so
     # the review of that choice names each difference before an approval.
     other = p.run("options", "claude", "Another choice").strip()

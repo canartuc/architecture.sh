@@ -27,6 +27,16 @@ pub enum Origin {
     Changed,
     New,
 }
+impl Origin {
+    /// The state in one word, as the screen shows it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Existing => "existing",
+            Self::Changed => "changed",
+            Self::New => "new",
+        }
+    }
+}
 /// A language, a library, a data store or a service.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -157,7 +167,7 @@ impl Alternative {
         [Origin::New, Origin::Changed, Origin::Existing]
             .into_iter()
             .filter(|s| self.count(*s) > 0)
-            .map(|s| format!("{} {}", self.count(s), format!("{s:?}").to_lowercase()))
+            .map(|s| format!("{} {}", self.count(s), s.word()))
             .collect::<Vec<_>>()
             .join(" · ")
     }

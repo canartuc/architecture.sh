@@ -245,6 +245,8 @@ struct App {
     root: Option<PathBuf>,
     db: Option<Store>,
     sel: usize,
+    /// A box of the architecture that has no step, when the arrows chose it.
+    spot: Option<usize>,
     view: View,
     input: Input,
     /// How far the text of a view is scrolled. The drawing keeps it in range.
@@ -262,6 +264,10 @@ struct App {
     revision_drafts: BTreeMap<(u32, String), String>,
     unsaved: BTreeMap<(u32, char), String>,
     archived: bool,
+    /// The saved revision under settings that changed and are not saved yet.
+    /// While it is set, `run` is the next revision and exists on this screen
+    /// only. A saved revision never changes, so the settings wait here.
+    base: Option<Run>,
     past: Vec<Run>,
     future: Vec<Run>,
     expected: String,
@@ -280,11 +286,12 @@ struct App {
 impl App {
     fn new(run: Run, root: Option<PathBuf>, db: Option<Store>) -> Self {
         Self {
+            view: Self::front(&run),
             run,
             root,
             db,
             sel: 0,
-            view: View::Board,
+            spot: None,
             input: Input::Browse,
             scroll: Cell::new(0),
             focus: 0,
@@ -300,6 +307,7 @@ impl App {
             revision_drafts: BTreeMap::new(),
             unsaved: BTreeMap::new(),
             archived: false,
+            base: None,
             past: vec![],
             future: vec![],
             expected: String::new(),
@@ -336,6 +344,44 @@ impl App {
     }
     fn job(&self) -> Option<&Job> {
         self.run.plan.job(self.key()).ok()
+    }
+    /// The view that a plan opens with. A plan that waits for the approval
+    /// shows its architecture first, and an approved plan shows its work.
+    fn front(run: &Run) -> View {
+        match run.phase {
+            Phase::Review => View::Map,
+            _ => View::Board,
+        }
+    }
+    /// The selected box of the architecture: the box of the selected step,
+    /// or the box without a step that the arrows chose. A digit, j or k
+    /// selects a step or the architect, and the box of the arrows is gone.
+    fn spot(&self) -> Option<usize> {
+        let p = &self.run.plan.proposal;
+        let boxes = graph::spots(p);
+        let Some(job) = self.job() else {
+            return self.spot.filter(|i| *i < boxes.len());
+        };
+        let held = |b: &graph::Spot| b.parts.iter().any(|i| p.parts[*i].id == job.part);
+        boxes.iter().position(held)
+    }
+    /// Go to the next box of the architecture, or to the box before. The
+    /// first step of the box is the selected step. A box without a step
+    /// selects no step.
+    fn walk(&mut self, by: isize) {
+        let p = &self.run.plan.proposal;
+        let boxes = graph::spots(p);
+        let last = boxes.len() as isize - 1;
+        let next = match self.spot() {
+            Some(at) => (at as isize + by).rem_euclid(last + 1),
+            None if by > 0 => 0,
+            None => last,
+        } as usize;
+        let order = p.sequence();
+        self.sel = boxes[next].steps.first().map_or(0, |n| order[n - 1] + 1);
+        self.spot = Some(next);
+        self.follow.set(true);
+        self.scroll.set(0);
     }
     fn planning_questions(&self) -> bool {
         !self.archived
@@ -446,7 +492,7 @@ impl App {
             .position(|j| j.id == key)
             .map_or(0, |i| i + 1);
         self.note = format!("Revision {} needs your approval.", self.run.revision);
-        self.switch(View::Board);
+        self.switch(Self::front(&self.run));
         Ok(())
     }
     fn questions(&self) -> Vec<&Message> {
@@ -502,6 +548,7 @@ impl App {
     }
     fn switch(&mut self, v: View) {
         self.view = v;
+        self.spot = None;
         self.scroll.set(0);
         self.focus = 0;
         self.input = Input::Browse;
@@ -522,6 +569,7 @@ impl App {
             0 => 0,
             n => order.get(n - 1).context("No such step")? + 1,
         };
+        self.spot = None;
         self.follow.set(true);
         self.scroll.set(0);
         Ok(())
@@ -549,6 +597,7 @@ impl App {
         let next = (self.place() as isize + by).rem_euclid(max as isize) as usize;
         let order = self.run.plan.proposal.sequence();
         self.sel = next.checked_sub(1).map_or(0, |n| order[n] + 1);
+        self.spot = None;
         self.follow.set(true);
         self.scroll.set(0);
     }
@@ -557,6 +606,20 @@ impl App {
             && !self.archived
         {
             let next = db.load(&self.run.id, None)?;
+            if let Some(base) = &self.base {
+                // Settings that are not saved yet stay while the saved
+                // revision under them waits as it was.
+                if next.revision == base.revision && next.phase == Phase::Review {
+                    self.base = Some(next);
+                    return Ok(());
+                }
+                self.base = None;
+                self.sel = 0;
+                self.switch(View::Board);
+                self.run = next;
+                self.note = MOVED.into();
+                return Ok(());
+            }
             if next.revision != self.run.revision {
                 self.sel = 0;
                 self.switch(View::Board);
@@ -593,11 +656,59 @@ impl App {
         self.refresh()?;
         Ok(true)
     }
+    /// Hold a change of the agent settings or of the skills. Each key
+    /// changes the plan on this screen only, and the next action that saves
+    /// or sends writes all of them as one revision.
+    fn tune(&mut self, mut plan: Plan) -> Result<()> {
+        ensure!(self.run.phase == Phase::Review, FIXED);
+        plan.sync();
+        let new = serde_json::to_value(&plan)?;
+        if new == serde_json::to_value(&self.run.plan)? {
+            self.note = "Nothing changed. The revision stays.".into();
+            return Ok(());
+        }
+        // The key can choose the saved settings again.
+        let again = |saved: &mut Run| serde_json::to_value(&saved.plan).ok() == Some(new);
+        if let Some(saved) = self.base.take_if(again) {
+            self.note = format!(
+                "The settings are as saved. Revision {} stays.",
+                saved.revision
+            );
+            self.run = saved;
+            return Ok(());
+        }
+        let saved = self.base.as_ref().unwrap_or(&self.run);
+        let mut next = Run::new(saved.id.clone(), saved.revision + 1, plan)?;
+        next.event("Settings changed. Not saved.");
+        let shown = std::mem::replace(&mut self.run, next);
+        self.base.get_or_insert(shown);
+        self.note = format!("Revision {} is not saved yet.", self.run.revision);
+        Ok(())
+    }
+    /// Save the settings that changed as one revision.
+    fn keep(&mut self) -> Result<()> {
+        let Some(base) = self.base.take() else {
+            return Ok(());
+        };
+        // Whatever the store answers, the screen shows a saved revision
+        // again. The store refuses if another window changed that revision.
+        let next = std::mem::replace(&mut self.run, base);
+        if let Some(db) = &mut self.db {
+            let saved = engine::revise(db, &self.run, next.plan);
+            self.run = saved.context("Your settings were not saved")?;
+        } else {
+            self.past.push(std::mem::replace(&mut self.run, next));
+            self.future.clear();
+        }
+        self.note = format!("Your settings are saved as revision {}.", self.run.revision);
+        Ok(())
+    }
     fn replace(&mut self, mut plan: Plan) -> Result<()> {
         ensure!(
             self.run.phase != Phase::Running,
             "Pause the run with z before you change the plan."
         );
+        self.keep()?;
         plan.sync();
         plan.validate()?;
         // A new revision archives this one, its approval and its progress.
@@ -673,10 +784,7 @@ impl App {
         Ok(())
     }
     fn toggle(&mut self, c: char) -> Result<()> {
-        ensure!(
-            self.run.phase == Phase::Review,
-            "An approved plan is fixed. Press R to change the plan first."
-        );
+        ensure!(self.run.phase == Phase::Review, FIXED);
         let mut p = self.run.plan.clone();
         let cli = if c == 'c' {
             self.settings().cli.other()
@@ -699,7 +807,7 @@ impl App {
         if self.sel > 0 {
             p.proposal.jobs[self.sel - 1].cli = s.cli;
         }
-        self.replace(p)?;
+        self.tune(p)?;
         // A long task pushes the requested settings out of the detail pane,
         // so say what the key just chose.
         self.note = format!("{} · {}", self.settings().label(), self.note);
@@ -748,7 +856,7 @@ impl App {
                 focus = skills.len() - 1;
             }
         }
-        self.replace(p)?;
+        self.tune(p)?;
         self.focus = focus;
         Ok(())
     }
@@ -1036,6 +1144,22 @@ impl App {
         if chord(k) {
             return Ok(true);
         }
+        // A key that looks or changes one more setting keeps the settings on
+        // this screen. Each other key saves them first, as one revision.
+        let looks = matches!(
+            k.code,
+            Esc | Tab
+                | Up
+                | Down
+                | PageUp
+                | PageDown
+                | Char('0'..='9' | 'j' | 'k' | 'J' | 'K' | 'g' | 'o' | 'p' | 's' | '?' | 'C')
+                | Char('l' | 'M' | '!' | 'v')
+                | Char('c' | 'm' | 'e')
+        ) || (self.view == View::Skills && matches!(k.code, Char('+' | 'd' | ' ')));
+        if !looks {
+            self.keep()?;
+        }
         ensure!(
             !self.archived
                 || !matches!(
@@ -1110,6 +1234,8 @@ impl App {
                 }
             }
             Up | Down if self.view == View::Board => self.page(k.code == Down),
+            Up if self.view == View::Map => self.walk(-1),
+            Down if self.view == View::Map => self.walk(1),
             Up | Down | Char('j' | 'k') => {
                 let delta = if matches!(k.code, Up | Char('k')) {
                     -1
@@ -1322,6 +1448,13 @@ impl App {
     }
 }
 fn run(term: &mut Screen, mut app: App) -> Result<()> {
+    let done = watch(term, &mut app);
+    // Settings that changed and are not saved yet are one revision, however
+    // the dashboard ends.
+    let kept = app.keep();
+    done.and(kept)
+}
+fn watch(term: &mut Screen, app: &mut App) -> Result<()> {
     let mut dirty = true;
     let mut last_version = 0;
     loop {
@@ -1330,7 +1463,7 @@ fn run(term: &mut Screen, mut app: App) -> Result<()> {
         let moving = app.moving();
         app.beat &= moving;
         if dirty {
-            term.draw(|f| draw::dashboard(f, &app))?;
+            term.draw(|f| draw::dashboard(f, app))?;
         }
         let live = app.db.is_some() && !app.archived;
         let pause = Duration::from_millis(if moving { 400 } else { 650 });
@@ -1388,6 +1521,8 @@ pub fn demo(question: bool, choice: Appearance) -> Result<()> {
         for _ in 0..3 {
             app.step()?;
         }
+        // A run that works opens on its board.
+        app.view = App::front(&app.run);
     }
     screen(choice, |term| run(term, app))
 }
@@ -1484,6 +1619,10 @@ fn home_page(term: &mut Screen, db: &Store, root: &Path) -> Result<Option<String
         }
     }
 }
+/// What a key of the settings says on a plan that was approved.
+const FIXED: &str = "An approved plan is fixed. Press R to change the plan first.";
+/// What the dashboard says when settings lose the revision that they changed.
+const MOVED: &str = "The plan changed in another window. Your settings were not saved.";
 /// What the dashboard says after it started the runner of a run.
 const STARTED: &str = "The run started. It goes on when you leave with q.";
 /// What a screen says after Esc stopped a request.

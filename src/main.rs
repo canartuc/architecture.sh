@@ -108,16 +108,16 @@ pub fn planning(
         Some(chosen) => Some(serde_json::from_value(chosen.clone())?),
         None => None,
     };
-    if let Some(chosen) = &chosen {
-        proposal.trim(chosen);
-    }
     // A paid reply is not refused for a defect that has one repair. The
     // review names each change.
     let mut repairs = vec![];
     if input.get("previous_proposal").is_none() {
         repairs = proposal.untangle();
     }
+    repairs.extend(proposal.files());
+    repairs.extend(proposal.join());
     repairs.extend(proposal.order());
+    repairs.extend(proposal.mark(chosen.as_ref()));
     let mut p = engine::new_plan(root, feature, architect, proposal)?;
     ensure!(input["commit"] == p.base, "HEAD changed while planning");
     p.option = chosen;

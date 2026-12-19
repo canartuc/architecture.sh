@@ -1,4 +1,4 @@
-  Markdown review brief · revision 1 · offline demo                                                                                     Board   Map   Plan   Messages   Questions
+  Markdown review brief · revision 1 · offline demo                                                                            Board   Architecture   Plan   Messages   Questions
 
   One step needs your answer.
   The questions that wait for your answer.

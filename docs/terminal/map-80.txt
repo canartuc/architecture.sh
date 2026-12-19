@@ -1,24 +1,24 @@
- Markdown review brief · revision 1              Board   Map   Plan   Messages
+ Markdown review brief · revision 1     Board   Architecture   Plan   Messages
 
  One step needs your answer.
  Each box is a part of the solution. An arrow is a relationship.
 
-   ╭───────────────────────────╮               ╔═══════════════════════════╗
-   │      Brief template       │   sections    ║      Change summary       ║
-   │          ✅ Done          │━━━━━━━━━━━━━━▶║       🙋 Needs you        ║
-   ╰───────────────────────────╯               ╚═══════════════════════════╝
-                                                        ▲    ┃   Markdown
-                       ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛    ▼
-   ╭───────────────────────────╮               ╭───────────────────────────╮
-   │      Evidence check       │     links     │      Brief assembly       │
-   │        ⏳ Waiting         │◀──────────────│        🏃 Working         │
-   ╰───────────────────────────╯               ╰───────────────────────────╯
+   ╭ new ──────────────╮     ╔ new ══════════════╗     ╭ new ──────────────╮
+   │  Brief template   │━━━━▶║  Change summary   ║━━━━▶│  Brief assembly   │
+   ╰─────────── step 1 ╯     ╚═══════ steps 2, 3 ╝     ╰─────────── step 4 ╯
+                                       ▲   ▲                     │
+                                       ┃   ┗━━━━━━━━━━━━━━━━━━┓  ▼
+                             ╭ existing ─────────╮     ╭ new ──────────────╮
+                             │   Git snapshot    │     │  Evidence check   │
+                             ╰───────────────────╯     ╰─────── steps 5, 6 ╯
 
- Step 2 of 6 · Summarize changes in Markdown.
- 🙋 Needs you · turn 1
+ Brief template → Change summary · sections
+ Change summary → Brief assembly · Markdown
+ Evidence check → Change summary · feedback
+ Git snapshot → Change summary · changes
 
  ╭────────────────────────────────────────────────────────────────────────────╮
  │ › Step 2 asks: Should the summary compare against main or the last         │
  │   release?                                                                 │
  ╰────────────────────────────────────────────────────────────────────────────╯
- Enter answer   1–6 step   ↑/↓ step   Tab next view   ? all keys   q quit
+ Enter answer   1–6 step   ↑/↓ part   Tab next view   ? all keys   q quit

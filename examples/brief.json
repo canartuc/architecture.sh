@@ -2,15 +2,17 @@
  "plan":"Build a Markdown review brief from a pinned Git snapshot. Link claims to tests and leave the final decision to the human.",
  "questions":[], "risks":["A changed base invalidates evidence."],
  "parts":[
- {"id":"template","slice":"Design","name":"Brief template","purpose":"Define sections for evidence and pending checks."},
- {"id":"summary","slice":"Analysis","name":"Change summary","purpose":"Describe the selected change and cite evidence."},
- {"id":"assembly","slice":"Delivery","name":"Brief assembly","purpose":"Present the brief to its reviewer."},
- {"id":"evidence","slice":"Review","name":"Evidence check","purpose":"Verify links against the pinned revision."}],
+ {"id":"template","slice":"Design","name":"Brief template","purpose":"Define sections for evidence and pending checks.","state":"new"},
+ {"id":"summary","slice":"Analysis","name":"Change summary","purpose":"Describe the selected change and cite evidence.","state":"new"},
+ {"id":"assembly","slice":"Delivery","name":"Brief assembly","purpose":"Present the brief to its reviewer.","state":"new"},
+ {"id":"evidence","slice":"Review","name":"Evidence check","purpose":"Verify links against the pinned revision.","state":"new"},
+ {"id":"snapshot","slice":"Source","name":"Git snapshot","purpose":"Hold the pinned revision that the brief cites.","state":"existing"}],
  "edges":[
  {"from":"template","to":"summary","relation":"sections"},
  {"from":"summary","to":"assembly","relation":"Markdown"},
  {"from":"assembly","to":"evidence","relation":"links"},
- {"from":"evidence","to":"summary","relation":"feedback"}],
+ {"from":"evidence","to":"summary","relation":"feedback"},
+ {"from":"snapshot","to":"summary","relation":"changes"}],
  "jobs":[
  {"id":"design","part":"template","role":"Design","cli":"claude","task":"Define the brief template.","writes":true,"paths":["template.md"],"references":[],"outputs":["template.md"],"checks":["Includes evidence"],"needs":[]},
  {"id":"write","part":"summary","role":"Build","cli":"claude","task":"Summarize changes in Markdown.","writes":true,"paths":["SUMMARY.md"],"references":[],"outputs":["SUMMARY.md"],"checks":["Link the change"],"needs":["design"]},

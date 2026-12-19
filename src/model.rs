@@ -11,6 +11,9 @@ pub const LICENSE: &str = include_str!("../LICENSE");
 pub const TEMPLATE: &str = include_str!("../templates/plan.md");
 pub const HUMAN: &str = "human";
 pub const LEAD: &str = "architect";
+/// The most parts and the most relationships of a plan.
+const PARTS: usize = 24;
+const EDGES: usize = 96;
 pub fn hash(bytes: impl AsRef<[u8]>) -> String {
     format!("{:x}", Sha256::digest(bytes.as_ref()))
 }
@@ -227,6 +230,12 @@ pub struct Part {
     pub slice: String,
     pub name: String,
     pub purpose: String,
+    /// What the solution does to the part: it uses the part as it is, it
+    /// changes the part or it adds the part.
+    // A plan that an older version saved has no state, and keeps its digest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(required)]
+    pub state: Option<Origin>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -401,6 +410,150 @@ impl Proposal {
         let note = |(old, new)| format!("job {old} is now {new}, because a part has the ID {old}");
         renamed.iter().map(note).collect()
     }
+    /// A job that names no path, with the files that its reply means and
+    /// the reason. A writer changes the files that its outputs name. A job
+    /// that does not write reads its references, or the files of the jobs
+    /// that it waits for.
+    fn bare(&self) -> Option<(usize, Vec<String>, String)> {
+        let jobs = self.jobs.iter().enumerate();
+        for (n, job) in jobs.filter(|(_, j)| j.paths.is_empty()) {
+            let mut files = vec![];
+            let why = if job.writes {
+                if job.outputs.iter().all(|o| safe_path(o)) {
+                    files.clone_from(&job.outputs);
+                }
+                "the reply names its files in outputs only".to_string()
+            } else if job.references.is_empty() {
+                let needed = self.jobs.iter().filter(|j| job.needs.contains(&j.id));
+                for path in needed.flat_map(|j| &j.paths) {
+                    if !files.contains(path) {
+                        files.push(path.clone());
+                    }
+                }
+                format!("it names no file and waits for {}", job.needs.join(", "))
+            } else {
+                files.clone_from(&job.references);
+                "the reply names its files in references only".to_string()
+            };
+            if !files.is_empty() {
+                return Some((n, files, why));
+            }
+        }
+        None
+    }
+    /// Give each job the files that its reply means. The request asks for
+    /// the changed files of a writer in paths and for each file that a job
+    /// only reads in references. A small model then lists a file that two
+    /// writers read in the paths of both, names a new file in outputs only,
+    /// or leaves the paths of a job that does not write empty. Each case
+    /// has one repair. A turn gets its paths, its references and the files
+    /// of the jobs that it waits for, so a job that does not write gets the
+    /// same files after the repair. Returns a note for each change.
+    pub fn files(&mut self) -> Vec<String> {
+        let mut notes = vec![];
+        // A file has one writer. A writer that names a file of another
+        // writer in its references too only reads that file.
+        let same = |a: &String, b: &String| a.eq_ignore_ascii_case(b);
+        let mut cuts = vec![];
+        for (n, job) in self.jobs.iter().enumerate().filter(|(_, j)| j.writes) {
+            let others = || self.jobs.iter().filter(|j| j.writes && j.id != job.id);
+            let shared = |p: &String| others().any(|j| j.paths.iter().any(|q| same(p, q)));
+            let read = |p: &&String| job.references.iter().any(|q| same(p, q)) && shared(p);
+            let only: Vec<String> = job.paths.iter().filter(read).cloned().collect();
+            if !only.is_empty() && only.len() < job.paths.len() {
+                cuts.push((n, only));
+            }
+        }
+        for (n, only) in cuts {
+            let job = &mut self.jobs[n];
+            let files = only.join(", ");
+            let why = "because its references name the same file";
+            notes.push(format!("{} only reads {files}, {why}", job.id));
+            job.paths.retain(|p| !only.contains(p));
+        }
+        // A job with no path gets the files that its other lists name.
+        while let Some((n, files, why)) = self.bare() {
+            let job = &mut self.jobs[n];
+            let verb = if job.writes { "writes" } else { "reads" };
+            let names = files.join(", ");
+            notes.push(format!("{} {verb} {names}, because {why}", job.id));
+            job.references.retain(|r| !files.contains(r));
+            job.paths = files;
+        }
+        notes
+    }
+    /// Two jobs that write one file: the place of the job that stays, the
+    /// place of the job that goes, and the file. The job that the other
+    /// waits for stays, or the first of two with no order. A pair with a job
+    /// between the two has no merge, because that job would wait for itself.
+    fn twice(&self) -> Option<(usize, usize, String)> {
+        let writers = || self.jobs.iter().enumerate().filter(|(_, j)| j.writes);
+        for (a, first) in writers() {
+            for (b, second) in writers().filter(|(b, _)| *b > a) {
+                let same = |p: &&String| second.paths.iter().any(|q| q.eq_ignore_ascii_case(p));
+                let Some(path) = first.paths.iter().find(same) else {
+                    continue;
+                };
+                let swap = self.waits(&first.id, &second.id);
+                let (keep, gone) = if swap { (b, a) } else { (a, b) };
+                let stays = &self.jobs[keep].id;
+                let between = |n: &String| n != stays && self.waits(n, stays);
+                if !self.jobs[gone].needs.iter().any(between) {
+                    return Some((keep, gone, path.clone()));
+                }
+            }
+        }
+        None
+    }
+    /// Give the work of two jobs that write one file to one of them, as the
+    /// request tells the architect. Two parts of a high level can share a
+    /// file, and a file has one writer. The job that stays gets the task,
+    /// the files, the outputs, the checks and the needs of the other, and
+    /// each job that waited for the other waits for it. Returns a note for
+    /// each change.
+    pub fn join(&mut self) -> Vec<String> {
+        let mut notes = vec![];
+        while let Some((keep, gone, path)) = self.twice() {
+            let old = self.jobs.remove(gone);
+            let job = &mut self.jobs[keep - usize::from(gone < keep)];
+            // The part of the other job can have no step now, so the note names it.
+            let moved = |p: &&Part| p.id == old.part && p.id != job.part;
+            let part = self.parts.iter().find(moved);
+            let whose = part.map_or(String::new(), |p| format!(" for {}", p.name));
+            let why = format!("because both write {path} and a file has one writer");
+            let work = format!("{} also does the work of {}{whose}", job.id, old.id);
+            notes.push(format!("{work}, {why}"));
+            job.task = format!("{} {}", job.task.trim(), old.task.trim());
+            let lists = [
+                (&mut job.paths, old.paths),
+                (&mut job.references, old.references),
+                (&mut job.outputs, old.outputs),
+                (&mut job.checks, old.checks),
+                (&mut job.needs, old.needs),
+            ];
+            for (list, more) in lists {
+                for item in more {
+                    if !list.contains(&item) {
+                        list.push(item);
+                    }
+                }
+            }
+            let (id, paths) = (job.id.clone(), job.paths.clone());
+            job.references.retain(|r| !paths.contains(r));
+            // Each job that waited for the other job waits for this one.
+            for other in &mut self.jobs {
+                let mut needs = vec![];
+                for need in other.needs.drain(..) {
+                    let need = if need == old.id { id.clone() } else { need };
+                    if need != other.id && !needs.contains(&need) {
+                        needs.push(need);
+                    }
+                }
+                other.needs = needs;
+            }
+        }
+        notes
+    }
     /// True when a job waits for another, directly or through other jobs.
     fn waits(&self, job: &str, upstream: &str) -> bool {
         let mut todo = vec![job];
@@ -445,18 +598,87 @@ impl Proposal {
         }
         notes
     }
-    /// Leave out each part of the chosen option that the architect listed
-    /// with no work, and each relationship of a part of the option that the
-    /// plan does not hold. A plan holds only parts with an assignment, and a
-    /// paid reply is not refused for a part that has none. `Plan::chosen`
-    /// names the parts that the plan leaves out.
-    pub fn trim(&mut self, chosen: &Alternative) {
-        let named = |key: &String| chosen.parts.iter().any(|c| c.id == *key);
-        let works = |key: &String| self.jobs.iter().any(|j| j.part == *key);
-        self.parts.retain(|p| !named(&p.id) || works(&p.id));
-        let held = |key: &String| self.parts.iter().any(|p| p.id == *key);
-        let stays = |key: &String| held(key) || !named(key);
-        self.edges.retain(|e| stays(&e.from) && stays(&e.to));
+    /// The step numbers of a part, in the order of the work.
+    pub fn steps(&self, part: &str) -> Vec<usize> {
+        let order = self.sequence();
+        let on = |n: &usize| self.jobs[order[*n]].part == part;
+        (0..order.len()).filter(on).map(|n| n + 1).collect()
+    }
+    /// A new or a changed part that no step works on. The review names it.
+    pub fn idle(&self, part: &Part) -> bool {
+        let made = matches!(part.state, Some(Origin::New | Origin::Changed));
+        made && !self.jobs.iter().any(|j| j.part == part.id)
+    }
+    /// Make the parts of a reply the architecture of the solution. A plan
+    /// holds each part of the chosen option, so the app adds a part and a
+    /// relationship that the architect left out. A part gets a state from its
+    /// steps where the reply has none, and a part that a step writes is not
+    /// an existing part. Returns a note for each change.
+    pub fn mark(&mut self, chosen: Option<&Alternative>) -> Vec<String> {
+        let mut notes = vec![];
+        if let Some(chosen) = chosen {
+            let option = &chosen.id;
+            // A repair never makes a plan larger than its limits.
+            for c in &chosen.parts {
+                if self.parts.len() >= PARTS || self.parts.iter().any(|p| p.id == c.id) {
+                    continue;
+                }
+                self.parts.push(Part {
+                    id: c.id.clone(),
+                    slice: format!("Option {option}"),
+                    name: c.name.clone(),
+                    purpose: format!("A part of option {option} that the plan did not name."),
+                    state: Some(c.state),
+                });
+                notes.push(format!(
+                    "the part {} of option {option} is in the architecture, because the plan left it out",
+                    c.name
+                ));
+            }
+            for e in &chosen.edges {
+                let same = |v: &Edge| v.from == e.from && v.to == e.to;
+                let known = |id: &String| self.parts.iter().any(|p| p.id == *id);
+                let room = self.edges.len() < EDGES && known(&e.from) && known(&e.to);
+                if room && !self.edges.iter().any(same) {
+                    self.edges.push(e.clone());
+                    notes.push(format!(
+                        "the relationship {} → {} of option {option} is in the architecture, because the plan left it out",
+                        self.named(&e.from),
+                        self.named(&e.to)
+                    ));
+                }
+            }
+        }
+        let mut guessed = 0;
+        let writers: BTreeSet<_> = self
+            .jobs
+            .iter()
+            .filter(|j| j.writes)
+            .map(|j| &j.part)
+            .collect();
+        for part in &mut self.parts {
+            let writes = writers.contains(&part.id);
+            match part.state {
+                None if writes => part.state = Some(Origin::Changed),
+                None => part.state = Some(Origin::Existing),
+                Some(Origin::Existing) if writes => {
+                    let name = &part.name;
+                    notes.push(format!(
+                        "the part {name} is changed, because a step writes in it"
+                    ));
+                    part.state = Some(Origin::Changed);
+                    continue;
+                }
+                Some(_) => continue,
+            }
+            guessed += 1;
+        }
+        if guessed > 0 {
+            notes.push(format!(
+                "the architect gave no state for {guessed} of the parts, so the app set it from the steps"
+            ));
+        }
+        notes
     }
 }
 impl Plan {
@@ -544,11 +766,12 @@ impl Plan {
     /// human sees each difference before approval.
     pub fn chosen(&self) -> Option<String> {
         let option = self.option.as_ref()?;
-        let parts = &self.proposal.parts;
+        let p = &self.proposal;
+        let parts = &p.parts;
         let idle: Vec<_> = option
             .parts
             .iter()
-            .filter(|c| c.state != Origin::Existing && !parts.iter().any(|p| p.id == c.id))
+            .filter(|c| c.state != Origin::Existing && p.steps(&c.id).is_empty())
             .map(|c| c.name.as_str())
             .collect();
         let added: Vec<_> = parts
@@ -651,9 +874,9 @@ impl Plan {
         );
         ensure!(
             !p.plan.trim().is_empty()
-                && (1..=24).contains(&p.parts.len())
+                && (1..=PARTS).contains(&p.parts.len())
                 && (1..=48).contains(&p.jobs.len())
-                && p.edges.len() <= 96
+                && p.edges.len() <= EDGES
                 // An answer travels with its question in one change request.
                 && p.questions.iter().all(|q| q.len() <= 2048),
             "Incomplete or oversized plan"
@@ -677,9 +900,8 @@ impl Plan {
                     && ids.insert(part.id.to_ascii_lowercase())
                     && !part.name.trim().is_empty()
                     && !part.slice.trim().is_empty()
-                    && !part.purpose.trim().is_empty()
-                    && p.jobs.iter().any(|j| j.part == part.id),
-                "Duplicate, incomplete or unassigned part {}",
+                    && !part.purpose.trim().is_empty(),
+                "Duplicate or incomplete part {}",
                 part.id
             );
             let list = self.skills.get(&part.id).context("Missing skill list")?;
@@ -732,10 +954,14 @@ impl Plan {
                 j.id
             );
             ensure!(
-                !j.paths.is_empty() && j.paths.iter().chain(&j.references).all(|p| safe_path(p)),
-                "Unsafe or empty scope for {}",
+                !j.paths.is_empty(),
+                "The job {} names no file. Each job needs one file or more in paths.",
                 j.id
             );
+            if let Some(path) = j.paths.iter().chain(&j.references).find(|p| !safe_path(p)) {
+                let rule = "A path is a relative file path with letters, digits and . _ - @ + only, and with no protected name such as .git or .env";
+                bail!("The job {} names the path {path:?}. {rule}.", j.id);
+            }
             ensure!(
                 self.settings.get(&j.id).is_some_and(|s| s.cli == j.cli),
                 "Provider mismatch"
@@ -937,7 +1163,14 @@ impl Plan {
         s += &list("Risks", &p.risks);
         s += "\n## Parts\n";
         for part in &p.parts {
-            s += &format!("- {} / {} — {}\n", part.slice, part.name, part.purpose);
+            s += &format!("- {} / {} — {}", part.slice, part.name, part.purpose);
+            if let Some(state) = part.state {
+                s += &format!(" · {}", state.word());
+            }
+            if p.idle(part) {
+                s += " · no step";
+            }
+            s += "\n";
         }
         if !p.edges.is_empty() {
             s += "\n## Relationships\n";

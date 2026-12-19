@@ -1,8 +1,12 @@
 use super::*;
 use crate::demo::sample;
 use ratatui::backend::TestBackend;
+/// The dashboard of the sample, on the board. A plan in review opens on its
+/// architecture, and `a_plan_in_review_opens_on_its_architecture` checks that.
 fn ui() -> App {
-    App::new(sample().unwrap(), None, None)
+    let mut a = App::new(sample().unwrap(), None, None);
+    a.view = View::Board;
+    a
 }
 fn scene(app: &App, w: u16, h: u16) -> String {
     let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
@@ -226,6 +230,118 @@ fn stale_ui_reload() -> Result<()> {
     a.sel = 2;
     a.run.tasks.get_mut("write").unwrap().status = Status::Passed;
     assert!(a.prompt().is_err());
+    Ok(())
+}
+
+#[test]
+fn changed_settings_are_one_revision() -> Result<()> {
+    // A key of the settings changes the screen only.
+    let mut a = ui();
+    a.sel = 1;
+    a.toggle('c')?;
+    assert!(a.base.is_some() && a.run.revision == 2 && a.past.is_empty());
+    assert!(
+        a.note.ends_with(" · Revision 2 is not saved yet."),
+        "{}",
+        a.note
+    );
+    let wide = scene(&a, 120, 36);
+    assert!(wide.contains("revision 2 · not saved"), "{wide}");
+    let line = "Your settings are revision 2. The app saves it when you approve, change the plan or leave.";
+    assert!(wide.contains(line), "{wide}");
+    assert!(scene(&a, 80, 24).contains("The app saves your settings when you approve or leave."));
+    // The activity of a revision that is not saved says so.
+    a.change_view(View::Activity);
+    let activity = scene(&a, 120, 36);
+    assert!(activity.contains("You changed settings. This revision is not saved yet."));
+    a.change_view(View::Board);
+    // A key that chooses what is there changes nothing.
+    a.toggle('m')?;
+    assert!(a.note.ends_with(" · Nothing changed. The revision stays."));
+    // More settings and a skill join the same revision.
+    a.sel = 2;
+    a.toggle('c')?;
+    a.change_view(View::Skills);
+    a.edit_skill(' ')?;
+    assert_eq!((a.run.revision, a.past.len()), (2, 0));
+    assert_eq!(a.note, "Revision 2 is not saved yet.");
+    // The same keys again choose the saved settings, and nothing is left.
+    a.edit_skill(' ')?;
+    a.toggle('c')?;
+    a.sel = 1;
+    a.toggle('c')?;
+    assert!(
+        a.note
+            .ends_with(" · The settings are as saved. Revision 1 stays.")
+    );
+    assert!(a.base.is_none() && a.run.revision == 1);
+    assert!(scene(&a, 120, 36).contains("revision 1 · offline demo"));
+    // The next action that saves writes all of them as one revision.
+    a.toggle('c')?;
+    a.sel = 2;
+    a.toggle('c')?;
+    a.keep()?;
+    assert!(a.base.is_none() && a.run.revision == 2 && a.past.len() == 1);
+    assert_eq!(a.note, "Your settings are saved as revision 2.");
+    a.keep()?;
+    assert_eq!(a.past.len(), 1);
+    // An edit of the plan saves the settings first.
+    a.toggle('c')?;
+    let mut plan = a.run.plan.clone();
+    plan.template += "\nMore";
+    a.replace(plan)?;
+    assert_eq!((a.run.revision, a.past.len()), (4, 3));
+    // An approved plan takes no setting.
+    a.run.approve(&a.run.digest())?;
+    assert!(a.tune(a.run.plan.clone()).is_err());
+
+    // In a project the store gets one revision for all of them.
+    let temp = tempfile::tempdir()?;
+    let mut a = ui();
+    let mut db = Store::open(temp.path())?;
+    db.insert(&a.run)?;
+    a.root = Some(temp.path().into());
+    a.db = Some(db);
+    a.asked.extend([Cli::Claude, Cli::Codex]);
+    let stored = |a: &App| a.db.as_ref().unwrap().load("demo", None);
+    a.sel = 1;
+    a.toggle('c')?;
+    a.sel = 2;
+    a.toggle('c')?;
+    assert_eq!((a.run.revision, stored(&a)?.revision), (2, 1));
+    assert!(scene(&a, 120, 36).contains("revision 2 · not saved"));
+    // The saved revision waits as it was, so the settings stay.
+    a.refresh()?;
+    assert!(a.base.is_some() && a.run.revision == 2);
+    a.keep()?;
+    assert_eq!((a.run.revision, stored(&a)?.revision), (2, 2));
+    assert_eq!(
+        stored(&a)?.plan.settings["write"].cli,
+        a.run.plan.settings["write"].cli
+    );
+    assert!(scene(&a, 120, 36).contains("revision 2 · demo"));
+    // Another window declines the saved revision. The settings then have no
+    // plan that they belong to.
+    a.toggle('c')?;
+    let mut other = Store::open(temp.path())?;
+    let decline = |r: &mut Run| {
+        r.phase = Phase::Declined;
+        Ok(())
+    };
+    other.change("demo", 2, decline)?;
+    a.refresh()?;
+    assert!(a.base.is_none() && a.run.phase == Phase::Declined);
+    assert_eq!((a.run.revision, a.note.as_str()), (2, MOVED));
+    // The store refuses settings for a revision that changed after the last
+    // look. The screen shows the saved revision again.
+    other.insert(&Run::new("demo".into(), 3, a.run.plan.clone())?)?;
+    a.refresh()?;
+    a.sel = 1;
+    a.toggle('c')?;
+    other.change("demo", 3, decline)?;
+    let refused = a.keep().unwrap_err();
+    assert_eq!(refused.to_string(), "Your settings were not saved");
+    assert!(a.base.is_none() && a.run.revision == 3 && stored(&a)?.revision == 3);
     Ok(())
 }
 
@@ -707,8 +823,15 @@ fn states_carry_marks_and_a_running_turn_moves() -> Result<()> {
     assert!(a.moving() && a.key() == "write");
     // The card of the step moves on the board.
     assert_eq!(scene(&a, 120, 36).matches("🏃").count(), 1);
-    // On the map the part of the step and its details move.
+    // The architecture names the steps of the selected part, and the step
+    // that works moves there too. A step that waits has no mark.
     a.view = View::Map;
+    let part = scene(&a, 120, 36);
+    assert!(part.contains("Step 2 · Summarize changes in Markdown. · 🏃"));
+    assert!(part.contains("Step 3 · Compare the claims to the snapshot.  "));
+    assert_eq!(part.matches("🏃").count(), 1);
+    // In the order the box of the step and its details move.
+    a.view = View::Order;
     assert_eq!(scene(&a, 120, 36).matches("🏃").count(), 2);
     a.beat = true;
     let step = scene(&a, 120, 36);
@@ -733,7 +856,7 @@ fn states_carry_marks_and_a_running_turn_moves() -> Result<()> {
         repairs: vec![],
     };
     a.run.plan.planned_with = Some(record("claude-test / unknown"));
-    a.view = View::Map;
+    a.view = View::Order;
     assert!(scene(&a, 120, 36).contains("Provider reported claude-test / unknown"));
     a.sel = 1;
     assert!(scene(&a, 120, 36).contains("Provider reported unknown"));
@@ -861,16 +984,19 @@ fn the_board_puts_each_step_in_a_lane() -> Result<()> {
     let ask = |to: &str, body: &str| crate::demo::send(to, "k", Kind::Question, body, "name", 0);
     a.run.send("inspect", ask("assemble", "Which section?"))?;
     assert!(scene(&a, 120, 36).contains("asked step 4"));
-    // The map and the order use the same words, and name who asks whom.
+    // The architecture and the order use the same words, and name who asks
+    // whom.
     a.sel = 3;
     for view in [View::Map, View::Order] {
         a.view = view;
         let drawing = scene(&a, 120, 36);
-        for text in ["❌", "Failed", "Step 3 asks step 4: Which section?"] {
+        for text in ["💬", "Asking"] {
             assert!(drawing.contains(text), "{text}\n{drawing}");
         }
     }
     let order = scene(&a, 120, 36);
+    assert!(order.contains("❌") && order.contains("Failed"));
+    assert!(order.contains("Step 3 asks step 4: Which section?"));
     assert!(order.contains("Unknown") && order.contains("Asking"));
     a.view = View::Board;
     let long = "Should the summary compare against main or the last release, and which of the two does the reviewer of this change expect to see first in the brief?";
@@ -1176,6 +1302,10 @@ fn small_screens_keep_the_keys_that_matter() -> Result<()> {
             "Step 2 wrote a message that the app left out: No approved route from write to nobody",
         ),
         (
+            "Settings changed. Not saved.",
+            "You changed settings. This revision is not saved yet.",
+        ),
+        (
             "architect kept #3",
             "The architect cannot close thread #3. Only its asker can, after an answer.",
         ),
@@ -1231,6 +1361,342 @@ fn small_screens_keep_the_keys_that_matter() -> Result<()> {
         "- #1 · Use one file.",
     ] {
         assert!(review.contains(text), "{text}\n{review}");
+    }
+    Ok(())
+}
+
+/// The sample with more parts. Each added part exists already, belongs to
+/// one of `slices` layers and has one relationship.
+fn many(parts: usize, slices: usize) -> Result<App> {
+    let mut a = App::new(sample()?, None, None);
+    let mut plan = a.run.plan.clone();
+    for i in 5..parts {
+        plan.proposal.parts.push(Part {
+            id: format!("store{i}"),
+            slice: format!("Layer {}", i % slices),
+            name: format!("Store {i}"),
+            purpose: format!("Keep the data of store {i}."),
+            state: Some(crate::options::Origin::Existing),
+        });
+        plan.proposal.edges.push(Edge {
+            from: "summary".into(),
+            to: format!("store{i}"),
+            relation: "reads".into(),
+        });
+    }
+    plan.sync();
+    a.run = Run::new("many".into(), 1, plan)?;
+    Ok(a)
+}
+/// The architecture alone, in an area of the given size.
+fn chart(p: &Proposal, spot: Option<usize>, w: u16, h: u16) -> String {
+    let mut t = Terminal::new(TestBackend::new(w, h)).unwrap();
+    t.draw(|f| {
+        graph::draw(f, p, spot, Rect::new(0, 0, w, h));
+    })
+    .unwrap();
+    let buffer = t.backend().buffer();
+    (0..h)
+        .map(|y| (0..w).map(|x| buffer[(x, y)].symbol()).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn a_plan_in_review_opens_on_its_architecture() -> Result<()> {
+    let mut a = App::new(sample()?, None, None);
+    assert!(a.view == View::Map && a.spot().is_none());
+    let first = scene(&a, 120, 36);
+    for text in [
+        "Board   Architecture   Plan   Messages",
+        "This plan waits for your approval.",
+        "Each box is a part of the solution. An arrow says what goes from one part to the other.",
+        "Git snapshot",
+        "existing",
+        "steps 2, 3",
+        "sections",
+        // No box is selected: the plan of the architect and each relationship.
+        "Build a Markdown review brief from a pinned Git snapshot.",
+        "Git snapshot → Change summary · changes",
+        "Evidence check → Change summary · feedback",
+        "↑/↓ part",
+    ] {
+        assert!(first.contains(text), "{text}\n{first}");
+    }
+    assert!(!first.contains('╔') && !first.contains("Stack"));
+    // An approved plan opens on its board.
+    let mut run = sample()?;
+    run.approve(&run.digest())?;
+    assert!(App::new(run, None, None).view == View::Board);
+    // The arrows go from box to box. The first step of a box is selected.
+    a.walk(1);
+    assert_eq!((a.spot(), a.sel), (Some(0), 1));
+    let part = scene(&a, 120, 36);
+    for text in [
+        "Brief template · new · step 1",
+        "Define sections for evidence and pending checks.",
+        "Brief template → Change summary · sections",
+        "Step 1 · Define the brief template.  ",
+    ] {
+        assert!(part.contains(text), "{text}\n{part}");
+    }
+    assert!(part.contains('╔') && !part.contains("feedback"));
+    // A box with no step selects no step, and the arrows go around.
+    a.walk(-1);
+    assert_eq!((a.spot(), a.sel), (Some(4), 0));
+    let part = scene(&a, 120, 36);
+    assert!(part.contains("Git snapshot · existing  "));
+    assert!(part.contains("Hold the pinned revision that the brief cites."));
+    a.walk(1);
+    assert_eq!((a.spot(), a.sel), (Some(0), 1));
+    // Another view forgets the box. The up arrow then starts at the last one.
+    a.sel = 0;
+    a.switch(View::Map);
+    assert!(a.spot().is_none());
+    a.walk(-1);
+    assert_eq!(a.spot(), Some(4));
+    // A step selects the box of its part. A box that the plan lost is no box.
+    a.sel = 3;
+    assert_eq!(a.spot(), Some(1));
+    (a.sel, a.spot) = (0, Some(99));
+    assert!(a.spot().is_none());
+    // A digit, j or k selects a step or the architect, and no box of the
+    // arrows stays behind.
+    a.walk(-1);
+    assert_eq!((a.spot(), a.sel), (Some(4), 0));
+    a.select(1);
+    assert_eq!((a.spot, a.spot(), a.sel), (None, Some(0), 1));
+    a.walk(-1);
+    a.pick(0)?;
+    assert!(a.spot().is_none() && a.sel == 0);
+    // A request that went through the options names the stack of its option.
+    a.run.plan.option = Some(crate::options::sample()?.choices.get("A")?.clone());
+    assert!(scene(&a, 120, 36).contains("Stack · Markdown, Git"));
+    a.walk(1);
+    assert!(scene(&a, 120, 36).contains("Stack · Markdown, Git"));
+    Ok(())
+}
+
+#[test]
+fn the_architecture_fits_one_screen() -> Result<()> {
+    let mut a = many(9, 4)?;
+    let names: Vec<String> = a
+        .run
+        .plan
+        .proposal
+        .parts
+        .iter()
+        .map(|p| p.name.clone())
+        .collect();
+    // The smallest screen holds nine parts in short boxes. A short box has
+    // its state and its steps in its border, and no arrow has a name.
+    let small = scene(&a, 80, 24);
+    for name in &names {
+        assert!(small.contains(name.as_str()), "{name}\n{small}");
+    }
+    assert!(small.contains("╭ existing ─") && small.contains("─ steps 2, 3 ╯"));
+    assert!(small.contains("Each box is a part of the solution. An arrow is a relationship."));
+    assert!(!small.contains("Showing") && !small.contains("sections"));
+    // One row is left under the map. It holds the plan, then the
+    // relationships of the selected box, and the name of a box with none.
+    assert!(small.contains("Build a Markdown review brief from a pinned Git snapshot."));
+    a.sel = 2;
+    let small = scene(&a, 80, 24);
+    assert!(small.contains(" Brief template → Change summary · sections   Change summary → Brief"));
+    assert!(small.contains('…') && !small.contains("Change summary · new"));
+    a.run.plan.proposal.edges.clear();
+    assert!(scene(&a, 80, 24).contains(" Change summary · new · steps 2, 3  "));
+    // The relationships get the rows first. The name and the purpose of the
+    // part take the rows that are left.
+    let mut a = ui();
+    a.view = View::Map;
+    a.sel = 2;
+    let five = scene(&a, 80, 24);
+    for text in [
+        " Change summary · new · steps 2, 3  ",
+        "Brief template → Change summary · sections",
+        "Change summary → Brief assembly · Markdown",
+        "Evidence check → Change summary · feedback",
+        "Git snapshot → Change summary · changes",
+    ] {
+        assert!(five.contains(text), "{text}\n{five}");
+    }
+    assert!(!five.contains("Describe the selected change"));
+    a.sel = 4;
+    let five = scene(&a, 80, 24);
+    assert!(five.contains(" Brief assembly · new · step 4  "));
+    assert!(five.contains(" Present the brief to its reviewer."));
+    // Two rows hold the name and the relationships.
+    let mut a = many(9, 4)?;
+    a.sel = 1;
+    let two = scene(&a, 80, 26);
+    assert!(two.contains(" Brief template · new · step 1  "));
+    assert!(two.contains(" Brief template → Change summary · sections  "));
+    // A large screen has tall boxes with the state and the steps inside, and
+    // the arrows between neighbours have their names.
+    let large = scene(&a, 120, 40);
+    for name in &names {
+        assert!(large.contains(name.as_str()), "{name}\n{large}");
+    }
+    assert!(large.contains("║          step 1           ║") && large.contains("sections"));
+    assert!(!large.contains("╭ existing"));
+    // The boxes get smaller as the area does: two rows between the boxes,
+    // then one row, then none. The arrows with a corner go first, then the
+    // arrows between two rows.
+    let p = &a.run.plan.proposal;
+    let roomy = chart(p, Some(1), 78, 13);
+    assert!(roomy.contains('┓') || roomy.contains('┏') || roomy.contains('┛'));
+    let tight = chart(p, Some(1), 78, 11);
+    assert!(tight.lines().count() == 11 && tight.contains("Store 8"));
+    assert!(!tight.contains('┓') && !tight.contains('┏') && !tight.contains('┛'));
+    assert!(tight.contains('▼') || tight.contains('▲'));
+    let touching = chart(p, Some(1), 78, 9);
+    assert!(touching.contains("Store 8") && touching.contains('▶'));
+    assert!(!touching.contains('▼') && !touching.contains('▲'));
+    // An area that is too small for the smallest boxes says so.
+    let larger = "Make the window larger to see the architecture.";
+    assert!(chart(p, None, 78, 8).contains(larger));
+    assert!(chart(p, None, 40, 30).contains(&larger[..40]));
+    // A wide middle column has shorter names between the boxes.
+    assert!(chart(p, None, 96, 21).contains("reads"));
+    Ok(())
+}
+
+#[test]
+fn a_plan_with_many_parts_shows_groups() -> Result<()> {
+    // Twelve parts in seven slices: a box for each slice.
+    let mut a = many(12, 2)?;
+    // Two parts of one slice have a relationship, which has no arrow.
+    a.run.plan.proposal.edges.push(Edge {
+        from: "store5".into(),
+        to: "store7".into(),
+        relation: "copies".into(),
+    });
+    let boxes = graph::spots(&a.run.plan.proposal);
+    let names: Vec<&str> = boxes.iter().map(|b| b.name.as_str()).collect();
+    let slices = [
+        "Design", "Analysis", "Delivery", "Review", "Source", "Layer 1", "Layer 0",
+    ];
+    assert_eq!(names, slices);
+    assert_eq!(boxes[5].parts, [5, 7, 9, 11]);
+    assert_eq!(
+        (&boxes[1].steps, &boxes[3].steps),
+        (&vec![2, 3], &vec![5, 6])
+    );
+    let wide = scene(&a, 120, 40);
+    for text in [
+        "The plan has too many parts for one screen. Each box is a group of parts, and an arrow is a relationship.",
+        "Layer 1",
+        "4 parts",
+        "1 part ",
+        "relationships",
+        "sections",
+    ] {
+        assert!(wide.contains(text), "{text}\n{wide}");
+    }
+    assert!(!wide.contains("copies") && !wide.contains("Store 5"));
+    let narrow = scene(&a, 80, 24);
+    assert!(narrow.contains("Each box is a group of parts. An arrow is a relationship."));
+    // The arrows go from group to group. A group names its parts.
+    for _ in 0..6 {
+        a.walk(1);
+    }
+    assert_eq!((a.spot(), a.sel), (Some(5), 0));
+    let group = scene(&a, 120, 40);
+    assert!(group.contains("Layer 1 · 4 parts  "));
+    assert!(group.contains("Parts · Store 5, Store 7, Store 9, Store 11"));
+    assert!(group.contains("Analysis → Layer 1 · relationships"));
+    a.sel = 2;
+    let group = scene(&a, 120, 50);
+    assert!(group.contains("Analysis · 1 part · steps 2, 3"));
+    assert!(group.contains("Step 2 · Summarize changes in Markdown."));
+    // More slices than boxes: the last box takes the slices that are left.
+    let a = many(16, 11)?;
+    let boxes = graph::spots(&a.run.plan.proposal);
+    assert_eq!(boxes.len(), graph::MOST);
+    assert_eq!(boxes[8].name, "Other parts");
+    assert_eq!(boxes[8].parts.len(), 16 - 8);
+    assert!(scene(&a, 80, 24).contains("Other parts"));
+    Ok(())
+}
+
+#[test]
+fn a_box_says_what_the_plan_does_to_its_part() -> Result<()> {
+    let mut a = App::new(sample()?, None, None);
+    // A plan of an older version has no state. Its box has the steps only.
+    a.run.plan.proposal.parts[0].state = None;
+    // A new part with no step says so, in its box and under the map.
+    a.run
+        .plan
+        .proposal
+        .jobs
+        .retain(|job| job.part != "evidence");
+    a.run
+        .plan
+        .proposal
+        .jobs
+        .iter_mut()
+        .for_each(|job| job.needs.clear());
+    // A part with many steps has their number.
+    a.run
+        .plan
+        .proposal
+        .jobs
+        .iter_mut()
+        .for_each(|job| job.part = "summary".into());
+    a.run.plan.sync();
+    a.walk(1);
+    let old = scene(&a, 120, 36);
+    assert!(old.contains("Brief template  ") && !old.contains("Brief template ·"));
+    a.walk(1);
+    let busy = scene(&a, 120, 36);
+    assert!(busy.contains("Change summary · new · 4 steps"));
+    assert!(busy.contains("║          4 steps          ║"));
+    assert!(busy.contains("│          no step          │"));
+    a.walk(1);
+    a.walk(1);
+    assert!(scene(&a, 120, 36).contains("Evidence check · new · no step"));
+    assert_eq!(graph::places(&[]), "");
+    assert_eq!(graph::places(&[4]), "step 4");
+    assert_eq!(graph::places(&[4, 12]), "steps 4, 12");
+    assert_eq!(graph::places(&[1, 2, 3, 4]), "4 steps");
+    Ok(())
+}
+
+#[test]
+fn the_order_says_what_a_step_did() -> Result<()> {
+    let mut a = ui();
+    a.view = View::Order;
+    a.run.approve(&a.run.digest())?;
+    a.sel = 1;
+    let task = a.run.tasks.get_mut("design").unwrap();
+    task.evidence = "The template has each section.".into();
+    task.source = "144065a1".into();
+    task.result = "0ffb5d60".into();
+    task.changed = vec!["template.md".into()];
+    let step = scene(&a, 180, 50);
+    for text in [
+        "Step 1 of 6 · Define the brief template.",
+        "The template has each section.",
+        "144065a1 → 0ffb5d60",
+        "Changed [\"template.md\"]",
+    ] {
+        assert!(step.contains(text), "{text}\n{step}");
+    }
+    // The summary of a finished run comes first, with no ID in it.
+    a.run.phase = Phase::Ready;
+    a.run.summary = "Step 1 (design) is ready for human review".into();
+    assert!(scene(&a, 180, 50).contains(" Step 1 is ready for human review  "));
+    // So does the reason of a pause.
+    a.run.phase = Phase::Paused;
+    a.run.decision = "The architect waits for a new base.".into();
+    assert!(scene(&a, 180, 50).contains(" The architect waits for a new base.  "));
+    // A short plan has a low drawing with two columns.
+    for size in [4, 2] {
+        a.run.plan.proposal.jobs.truncate(size);
+        let short = scene(&a, 120, 36);
+        assert!(short.contains(&format!("Step 1 of {size}")), "{short}");
+        assert!(short.contains(&format!("Step {size} ")) && !short.contains("Step 5"));
     }
     Ok(())
 }

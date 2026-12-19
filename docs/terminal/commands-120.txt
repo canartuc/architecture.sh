@@ -1,36 +1,36 @@
-  Markdown review brief · revision 1 · offline demo                                     Board   Map   Plan   Messages
+  Markdown review brief · revision 1 · offline demo                            Board   Architecture   Plan   Messages
 
   This plan waits for your approval.
-  A boxed number is the place of a step in the order. A card moves to the right as its step makes progress.
+  Each box is a part of the solution. An arrow says what goes from one part to the other.
 
-  Waiting             6 steps  Working             0 steps  Needs you           0 steps  Done                0 steps
-  ───────────────────────────  ───────────────────────────  ───────────────────────────  ───────────────────────────
-  ╭─────────────────────────╮                                                                                        ▲
-  │  1   Define the brief ╭──────────────────────────────────────────────────────────────────╮                       █
-  │      template         │ Command palette                                           7 / 18 │                       █
-  │      Claude Code      │ › Type to search…                                                │                       █
-  │      ready to start   │                                                                  │                       █
-  ╰───────────────────────│  ▾ Appearance                                                  3 │                       █
-  ╭───────────────────────│    ▸ Theme · Tokyo Night                                      13 │                       █
-  │  2   Summarize changes│    ▸ Font · JetBrains Mono Nerd Font                           9 │                       █
-  │      in Markdown      │      Open offline gallery in browser                             │                       █
-  │      Claude Code      │  ▾ Agent                                                       3 │                       █
-  │      after step 1     │      Write to the selected agent                               / │                       █
-  ╰───────────────────────│›   ▾ Settings                                                  3 │                       █
-  ╭───────────────────────│        Switch CLI                                              c │                       █
-  │  3   Compare the claim│        Cycle model                                             m │                       █
-  │      to the snapshot  │        Cycle reasoning effort                                  e │                       █
-  │      Codex            │      Skills of the selected step                               s │                       █
-  │      after step 2     │  ▸ Plan                                                        2 │                       ░
-  ╰───────────────────────│  ▸ Approval                                                    2 │                       ░
-  ╭───────────────────────│ ↑/↓ select    →/← open, close    Enter run    Esc close          │                       ░
-  │  4   Assemble the     ╰──────────────────────────────────────────────────────────────────╯                       ░
-  │      review brief       │                                                                                        ░
-  │      Codex              │                                                                                        ░
-  │      after step 1       │                                                                                        ░
-  ╰─────────────────────────╯                                                                                        ▼
+    ╭───────────────────────────╮            ╭───────────────────────────╮            ╭───────────────────────────╮
+    │      Brief template       │  sections  │      Change summary       │  Markdown  │      Brief assembly       │
+    │            new            │───────────▶│            new            │───────────▶│            new            │
+    │          step 1     ╭──────────────────────────────────────────────────────────────────╮   step 4           │
+    ╰─────────────────────│ Command palette                                           7 / 18 │────────────────────╯
+                          │ › Type to search…                                                │      │    links
+                          │                                                                  │      │
+                          │  ▾ Appearance                                                  3 │─┐    ▼
+                          │    ▸ Theme · Tokyo Night                                      13 │────────────────────╮
+                          │    ▸ Font · JetBrains Mono Nerd Font                           9 │vidence check       │
+                          │      Open offline gallery in browser                             │     new            │
+                          │  ▾ Agent                                                       3 │ steps 5, 6         │
+                          │      Write to the selected agent                               / │────────────────────╯
+                          │›   ▾ Settings                                                  3 │
+  Build a Markdown review │        Switch CLI                                              c │ final decision to the
+  human.                  │        Cycle model                                             m │
+  Brief template → Change │        Cycle reasoning effort                                  e │
+  Change summary → Brief a│      Skills of the selected step                               s │
+  Brief assembly → Evidenc│  ▸ Plan                                                        2 │
+  Evidence check → Change │  ▸ Approval                                                    2 │
+  Git snapshot → Change su│ ↑/↓ select    →/← open, close    Enter run    Esc close          │
+                          ╰──────────────────────────────────────────────────────────────────╯
+
+
+
+
 
   ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
   │ › Press R to try a change of the plan with a prompt                                                              │
   ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  a approve   R change the plan   1–6 step   ↑/↓ scroll   Tab next view   Ctrl+P commands   ? all keys   q quit
+  a approve   R change the plan   1–6 step   ↑/↓ part   Tab next view   Ctrl+P commands   ? all keys   q quit

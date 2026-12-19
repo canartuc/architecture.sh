@@ -1,31 +1,31 @@
-  Markdown review brief · revision 2 · not saved                                         Map   Order   Changes   Plan
+  Markdown review brief · revision 2 · not saved                                Architecture   Order   Changes   Plan
 
   The offline example proposes revision 2. It is not saved.
   Enter saves it. A saved revision needs your approval before a step starts.
 
-    ╭─────────────────────────────╮         ╭─────────────────────────────╮         ╭─────────────────────────────╮
-    │       Brief template        │sections │       Change summary        │Markdown │       Brief assembly        │
-    │           step 1            │────────▶│         steps 2, 3          │────────▶│           step 4            │
-    │         ⏳ Waiting          │         │         ⏳ Waiting          │         │         ⏳ Waiting          │
-    ╰─────────────────────────────╯         ╰─────────────────────────────╯         ╰─────────────────────────────╯
-                                                                 ▲                                 │     links
-                                                                 └─────────────┐  feedback         │
-                                                                               │                   │
-                                                                               │                   │
-                                                                               └──────────────┐    ▼
-                                            ╔═════════════════════════════╗         ╭─────────────────────────────╮
-                                            ║           Handoff           ║verified │       Evidence check        │
-                                            ║           step 6            ║◀━━━━━━━━│           step 5            │
-                                            ║         ⏳ Waiting          ║         │         ⏳ Waiting          │
-                                            ╚═════════════════════════════╝         ╰─────────────────────────────╯
-
-
-
-
+    ╭───────────────────────────╮            ╭───────────────────────────╮            ╭───────────────────────────╮
+    │      Brief template       │  sections  │      Change summary       │  changes   │       Git snapshot        │
+    │            new            │───────────▶│            new            │◀───────────│         existing          │
+    │          step 1           │            │        steps 2, 3         │            │                           │
+    ╰───────────────────────────╯            ╰───────────────────────────╯            ╰───────────────────────────╯
+                                       ┌──────────────┘    ▲   feedback
+                        ┌──────────────┘                   │
+                        ▼                                  │
+    ╭───────────────────────────╮            ╭───────────────────────────╮            ╔═══════════════════════════╗
+    │      Brief assembly       │   links    │      Evidence check       │  verified  ║          Handoff          ║
+    │            new            │───────────▶│            new            │━━━━━━━━━━━▶║            new            ║
+    │          step 4           │            │          step 5           │            ║          step 6           ║
+    ╰───────────────────────────╯            ╰───────────────────────────╯            ╚═══════════════════════════╝
 
   + Part · Review / Handoff — Present the verified brief for the final decision.
   + Relationship · Evidence check → Handoff · verified
   ~ Step 6 · part   Evidence check → Handoff
+
+
+
+
+
+
 
 
 

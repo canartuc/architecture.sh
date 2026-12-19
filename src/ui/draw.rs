@@ -130,6 +130,7 @@ pub(super) fn spoken(event: &str, plan: &Proposal) -> String {
     match (first, &words[..]) {
         ("Proposal", _) => "The plan is ready. No step started.".into(),
         ("Revision", _) => "A new revision. It needs your approval.".into(),
+        ("Settings", _) => "You changed settings. This revision is not saved yet.".into(),
         ("Archived", _) => "A newer revision replaced this one.".into(),
         ("Explicit", _) => "You continued the run.".into(),
         ("Human:", ["decline"]) => "You declined the plan.".into(),
@@ -213,6 +214,74 @@ fn chosen<'a>(app: &App, steps: &'a [Step<'a>]) -> Option<&'a Step<'a>> {
 fn target(app: &App, steps: &[Step]) -> String {
     let who = lanes::name(steps, app.key());
     format!("{who} · {}", app.settings().cli)
+}
+/// The text under the architecture: the selected box with its purpose, its
+/// steps and its relationships. With no box selected, the plan in the words
+/// of the architect and each relationship.
+fn about(app: &App, steps: &[Step], links: &[String], rows: u16, width: u16) -> String {
+    let r = &app.run;
+    let p = &r.plan.proposal;
+    let boxes = graph::spots(p);
+    let stack = r
+        .plan
+        .option
+        .as_ref()
+        .map(|o| format!("Stack · {}", o.tools()));
+    // An arrow has a name on a wide screen only, so the text names each one.
+    let links: Vec<String> = links.iter().map(|l| l.replace("   ·   ", " · ")).collect();
+    let Some(spot) = app.spot().map(|i| &boxes[i]) else {
+        let mut lines: Vec<&str> = stack.iter().map(String::as_str).collect();
+        lines.push(&p.plan);
+        lines.extend(links.iter().map(String::as_str));
+        return lines.join("\n");
+    };
+    let parts: Vec<&Part> = spot.parts.iter().map(|i| &p.parts[*i]).collect();
+    let whole = p.parts.len() <= graph::MOST;
+    let mut head = vec![spot.name.clone()];
+    match parts[0].state {
+        _ if !whole => head.push(lanes::count(parts.len(), "part", "parts")),
+        Some(state) => head.push(state.word().into()),
+        None => {}
+    }
+    if whole && p.idle(parts[0]) {
+        head.push("no step".into());
+    } else if !spot.steps.is_empty() {
+        head.push(graph::places(&spot.steps));
+    }
+    let head = head.join(" · ");
+    // A few rows hold the relationships. The box in the map has the name,
+    // the state and the steps.
+    if rows < 3 {
+        let all = lanes::fit(&links.join("   "), width.into());
+        return match (rows, links.is_empty()) {
+            (_, true) => head,
+            (1, _) => all,
+            _ => format!("{head}\n{all}"),
+        };
+    }
+    let mut text = vec![head];
+    if whole {
+        text.push(parts[0].purpose.clone());
+    } else {
+        let names: Vec<&str> = parts.iter().map(|part| part.name.as_str()).collect();
+        text.push(format!("Parts · {}", names.join(", ")));
+    }
+    // The relationships get the rows first, because a small screen has no
+    // name on an arrow. The name and the purpose take the rows that are left.
+    text.truncate(usize::from(rows).saturating_sub(links.len()));
+    text.extend(links);
+    for step in steps.iter().filter(|s| spot.steps.contains(&s.number)) {
+        let mut line = format!("Step {} · {}", step.number, step.job.task);
+        // A step that waits for its turn has nothing to say yet.
+        let status = r.tasks[&step.job.id].status;
+        let word = lanes::word(status, step.question.is_some());
+        if word != "Waiting" {
+            line += &format!(" · {}", marked(word, app.beat));
+        }
+        text.push(line);
+    }
+    text.extend(stack);
+    text.join("\n")
 }
 fn details(app: &App, steps: &[Step], links: Vec<String>) -> String {
     let r = &app.run;
@@ -469,11 +538,11 @@ pub(super) fn view(app: &App, steps: &[Step]) -> String {
 const HELP_TEXT: &str = "# Steps
 1–9          select a step by its number. For 10 and more, type the two digits quickly
 j k          next or previous step          0   the architect
-↑ ↓          scroll the cards, or select in a list          J K   scroll a text
+↑ ↓          scroll the cards, or select a part or a row          J K   scroll a text
 
 # Views
-Tab          next view: Board, Map, Plan, Messages          Esc   back to the Board
-g map   o order   p plan   M messages   ! questions for you
+Tab          next view: Board, Architecture, Plan, Messages          Esc   back to the Board
+g architecture   o order   p plan   M messages   ! questions for you
 l activity   d patch   v review as Markdown   s skills   ? this list
 
 # Talk
@@ -520,13 +589,30 @@ fn subline(app: &App, width: u16) -> String {
         let said = spoken(text, &r.plan.proposal).replace('\n', " ");
         return lanes::fit(&clean(&said), width.into());
     }
+    // Settings that are not saved yet say when the app saves them.
+    if app.base.is_some() && matches!(app.view, View::Board | View::Map | View::Skills) {
+        let n = r.revision;
+        let long = format!(
+            "Your settings are revision {n}. The app saves it when you approve, change the plan or leave."
+        );
+        let short = "The app saves your settings when you approve or leave.";
+        return if long.width() <= width as usize {
+            long
+        } else {
+            short.into()
+        };
+    }
     let (long, short) = match app.view {
         View::Board => (
             "A boxed number is the place of a step in the order. A card moves to the right as its step makes progress.",
             "A boxed number is the place of a step in the order.",
         ),
+        View::Map if r.plan.proposal.parts.len() > graph::MOST => (
+            "The plan has too many parts for one screen. Each box is a group of parts, and an arrow is a relationship.",
+            "Each box is a group of parts. An arrow is a relationship.",
+        ),
         View::Map => (
-            "Each box is a part of the solution. An arrow is a relationship that the architect named.",
+            "Each box is a part of the solution. An arrow says what goes from one part to the other.",
             "Each box is a part of the solution. An arrow is a relationship.",
         ),
         View::Order => (
@@ -674,7 +760,13 @@ impl Sheet<'_> {
                 put(f, x + 2, end + 1 + i as u16, width - 4, &text, style);
             }
         }
-        put(f, x, end - 1, width, self.note, highlight());
+        // A long note, such as the refusal of a reply, takes up to three
+        // rows, so that its last words stay on the screen.
+        let notes = fold(self.note, usize::from(width));
+        let rows = notes.len().min(3) as u16;
+        for (i, line) in notes.iter().take(3).enumerate() {
+            put(f, x, end - rows + i as u16, width, line, highlight());
+        }
         let key = |(key, label): &(&str, &str)| (key.to_string(), label.to_string());
         hints(
             f,
@@ -683,7 +775,7 @@ impl Sheet<'_> {
             width,
             self.keys.iter().map(key).collect(),
         );
-        Rect::new(x, 5, width, end - 6)
+        Rect::new(x, 5, width, end - rows - 5)
     }
 }
 pub(super) fn dashboard(f: &mut Frame, app: &App) {
@@ -702,7 +794,7 @@ pub(super) fn dashboard(f: &mut Frame, app: &App) {
     // The four views of the Tab key, and the open view if it is another one.
     let mut tabs = vec![
         ("Board", app.view == View::Board),
-        ("Map", app.view == View::Map),
+        ("Architecture", app.view == View::Map),
         ("Plan", app.view == View::Plan),
         ("Messages", app.view == View::Messages),
     ];
@@ -720,7 +812,11 @@ pub(super) fn dashboard(f: &mut Frame, app: &App) {
     if !other.is_empty() {
         tabs.push((other, true));
     }
-    let tag = if app.demo() { "offline demo" } else { &r.id };
+    let tag = match &app.base {
+        Some(_) => "not saved",
+        None if app.demo() => "offline demo",
+        None => &r.id,
+    };
     let long = format!(" · revision {} · {tag}", r.revision);
     let short = format!(" · revision {}", r.revision);
     heading(f, x, &r.plan.feature, [&long, &short], &tabs);
@@ -790,12 +886,17 @@ pub(super) fn dashboard(f: &mut Frame, app: &App) {
             lanes::draw(f, app, &steps, Rect::new(at, y, size, end - y));
             String::new()
         }
-        View::Map | View::Order => {
-            let size = if app.view == View::Order {
-                r.plan.proposal.jobs.len()
-            } else {
-                r.plan.proposal.parts.len()
-            };
+        View::Map => {
+            // The architecture takes its rows first. The text gets the rest.
+            let p = &r.plan.proposal;
+            let room = end - y;
+            let map_h = graph::height(graph::spots(p).len(), room);
+            let links = graph::draw(f, p, app.spot(), Rect::new(x, y, width, map_h));
+            y += map_h + u16::from(room > map_h + 1);
+            about(app, &steps, &links, end - y, width)
+        }
+        View::Order => {
+            let size = r.plan.proposal.jobs.len();
             let map_h = (end - y - 3).clamp(
                 10,
                 if size <= 2 {
@@ -806,14 +907,8 @@ pub(super) fn dashboard(f: &mut Frame, app: &App) {
                     19
                 },
             );
-            let links = graph::draw(
-                f,
-                r,
-                app.key(),
-                app.view == View::Order,
-                app.beat,
-                Rect::new(x, y, width, map_h),
-            );
+            let area = Rect::new(x, y, width, map_h);
+            let links = graph::order(f, r, app.key(), app.beat, area);
             y += map_h + 1;
             details(app, &steps, links)
         }
@@ -1056,7 +1151,11 @@ pub(super) fn dashboard(f: &mut Frame, app: &App) {
                     1 => key("1", "select the step"),
                     n => key(&format!("1–{n}"), "step"),
                 });
-                let arrows = ["step", "scroll"][usize::from(app.view == View::Board)];
+                let arrows = match app.view {
+                    View::Board => "scroll",
+                    View::Map => "part",
+                    _ => "step",
+                };
                 keys.push(key("↑/↓", arrows));
             }
             keys.push(key("Tab", "next view"));

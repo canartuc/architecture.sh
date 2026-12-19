@@ -4,7 +4,7 @@
 
 [![macOS](https://github.com/canartuc/architecture.sh/actions/workflows/check.yml/badge.svg)](https://github.com/canartuc/architecture.sh/actions/workflows/check.yml)
 
-**v0.4.0 · macOS Apple Silicon · source-available** under the [Community License v1.0](LICENSE). See [enterprise eligibility](ENTERPRISE.md). The executable is `archsh`.
+**v0.5.0 · macOS Apple Silicon · source-available** under the [Community License v1.0](LICENSE). See [enterprise eligibility](ENTERPRISE.md). The executable is `archsh`.
 
 ![The board of the offline demo. Four lanes hold six numbered cards. Step 2 is selected and waits for an answer.](docs/screenshots/board.png)
 
@@ -13,7 +13,8 @@ This is the offline demo, `archsh demo --question`. Each step of the plan is a c
 ## What you get
 
 - **Three architectures to choose from.** The architect proposes options A, B and C. Each option says what you gain, what you pay and what can go wrong, in one or two short sentences.
-- **A board you can read at a glance.** Each step is a numbered card in one of four lanes. One sentence at the top says what the run does or needs now. The map shows the parts of the solution, and the order shows which step waits for which.
+- **A board you can read at a glance.** Each step is a numbered card in one of four lanes. One sentence at the top says what the run does or needs now. The order shows which step waits for which.
+- **The architecture of the solution on one screen.** The architect returns it with the plan: at most nine parts, each new, changed or existing, and what goes from one part to the other. A plan that waits for your approval opens with it.
 - **Nothing starts without you.** You approve one exact revision by typing its eight characters. A changed plan or a moved Git base cancels the approval.
 - **Two providers in one run.** Give each step to Claude Code or Codex. Agents can ask each other, the architect or you.
 - **Your checkout stays as it is.** Results land in isolated Git worktrees. The app never merges and never pushes.
@@ -55,23 +56,25 @@ The board at the top of this page is the first screen of a plan. It has four lan
 
 The count of a lane has its unit, such as “3 steps”, so you do not read it as a step number. Press a digit to select a step. For step 10 and above, type the two digits quickly. **j** and **k** select the next and the previous step. **↑/↓** scroll the cards and nothing else, and the bar at the right shows where you are. **Enter** answers the question that waits for you.
 
-### See the parts and what runs when
+### See the architecture and what runs when
 
-![The map of the offline demo. Four parts with their relationships. The part of step 2 is selected.](docs/screenshots/map.png)
+![The architecture of the offline demo. Five parts with their states, their steps and their relationships. The part of step 2 is selected.](docs/screenshots/map.png)
 
-**g** shows the parts of the solution and the relationships that the architect named between them. A box names the steps that work on its part. The lines under the map describe the selected step: what it writes, its checks, its skills and what waits for it.
+**g** shows the architecture of the solution, as the architect planned it. Each box is a part: new, changed or existing. A box names the steps that work on its part, and an arrow says what goes from one part to the other. All parts are on one screen at each terminal size. A small terminal has short boxes with the state and the steps in the border, and its arrows have no names. **↑/↓** go from part to part, and the lines under the drawing give the purpose, the relationships and the steps of the selected part.
+
+The architect keeps the architecture at a high level: at most nine parts, with the existing parts that the solution uses. A review or a test is a step on the part that it checks, and never a box. If a plan has more than nine parts, each box is a group of parts.
 
 ![The order of the steps. Six boxes with arrows from a step to the step that waits for it.](docs/screenshots/order.png)
 
-**o** shows the order. An arrow goes from a step to the step that waits for it. Each box has a state: ⏳ Waiting, 🏃 Working, 💬 Asking, ✅ Done, ❌ Failed and ❓ Unknown. 🙋 Needs you marks a question for you. **Tab** goes through Board, Map, Plan and Messages, and **Esc** returns to the board.
+**o** shows the order. An arrow goes from a step to the step that waits for it. Each box has a state: ⏳ Waiting, 🏃 Working, 💬 Asking, ✅ Done, ❌ Failed and ❓ Unknown. 🙋 Needs you marks a question for you. **Tab** goes through Board, Architecture, Plan and Messages, and **Esc** returns to the board.
 
 ### Change the plan with a prompt
 
-![A proposed revision. A new Handoff part is highlighted and the changes are listed below the map.](docs/screenshots/revision.png)
+![A proposed revision. A new Handoff part is highlighted and the changes are listed below the architecture.](docs/screenshots/revision.png)
 
 In a live project, select a step or press **0** for the whole plan. Press **R** and type a change, such as “Add a read-only documentation review after the writer and before sign-off.” Press **Enter** to inspect the request, including the previous proposal and committed context. Use **Tab** to switch architect, **F2** for the model and **F3** for supported effort. **Y** sends one planning request using your provider quota.
 
-The proposal is not saved yet. Compare **g** map, **o** order, **d** changes and **p** plan. The list of changes names each step by its number and each part by its name. **Esc** returns to your prompt. **Enter** saves a new revision. The previous revision remains available with **←**. Use **E** to edit the plan directly in your editor. [Workflow details](docs/workflow.md)
+The proposal is not saved yet. Compare **g** architecture, **o** order, **d** changes and **p** plan. The list of changes names each step by its number and each part by its name. **Esc** returns to your prompt. **Enter** saves a new revision. The previous revision remains available with **←**. Use **E** to edit the plan directly in your editor. [Workflow details](docs/workflow.md)
 
 ### Approve one exact revision
 
@@ -125,7 +128,7 @@ archsh --theme tokyo-night demo --question
 
 **Answer a question.** Press **Enter** on the board, type `main` or `the last release` and press **Enter** again. A line names the step that got your answer. Press **Space** for the next step of the demo. When several questions are open, press **!** and use **↑/↓** to select one before you press **Enter**. **Esc** keeps a separate draft for each question.
 
-**Try a revision.** Press **r** to reset the demo. Press **R** to see a sample change. **Enter** shows a proposal with sign-off in a part of its own, **d** shows the changes, and **g** brings the map back. **Esc** returns to the draft. **Enter** saves a revision for approval. The offline demo shows one change and keeps other text as a note. A live project sends the request to the architect after you confirm.
+**Try a revision.** Press **r** to reset the demo. Press **R** to see a sample change. **Enter** shows a proposal with sign-off in a part of its own, **d** shows the changes, and **g** brings the architecture back. **Esc** returns to the draft. **Enter** saves a revision for approval. The offline demo shows one change and keeps other text as a note. A live project sends the request to the architect after you confirm.
 
 **Finish the run.** In the demo, **Space** goes to the next step, **←/→** go back and forward, and the first check of step 5 fails on purpose. Press **R**, show and save the fix with **Enter** twice, then approve again and finish. The demo has no network access, no Git requirement and no model charges. In a live project, **←/→** open saved revisions. An edit of the plan as JSON and the session of a step in its CLI need a live project. The original interaction study is kept in [demo/](demo/).
 
@@ -135,10 +138,10 @@ archsh --theme tokyo-night demo --question
 | --- | --- |
 | 1–9, 0 | Select a step by its number, or the architect with 0. For step 10 and above, type the two digits quickly. |
 | j, k | Next or previous step |
-| ↑/↓ | Scroll the cards of the board. In a list, select. On the map and the order, select a step. |
+| ↑/↓ | Scroll the cards of the board. In a list, select. In the architecture, select a part. In the order, select a step. |
 | J, K | Scroll a text |
-| Tab, Esc | Next view: Board, Map, Plan, Messages. Esc returns to the board. |
-| g, o, p | Map, order, plan |
+| Tab, Esc | Next view: Board, Architecture, Plan, Messages. Esc returns to the board. |
+| g, o, p | Architecture, order, plan |
 | Enter | Answer the question that waits for you |
 | / | Write to the selected step during a run. On an idle live plan, change the plan. |
 | R, E | Change the plan with a prompt, or edit it as JSON in a live project |
@@ -154,6 +157,8 @@ archsh --theme tokyo-night demo --question
 | t, q | Open the session of a step in its CLI. Leave the screen: a started run goes on. |
 | ←, → | Earlier and later revisions |
 | ? | All keys |
+
+The keys of the settings and of the skills change the screen only. The app saves all of them as one revision when you approve, change the plan or leave.
 
 
 ## Work on a repository
@@ -176,7 +181,7 @@ archsh resume FEATURE_ID
 
 `archsh plan codex 'FEATURE'` asks for a plan with no options first.
 
-A proposal alone cannot start workers. Review the board, the map and the plan. Press **Enter** to answer an open question of the architect. Check the request and press **Y** to ask for a changed plan. Inspect the proposal and save with **Enter** before approving. Set the agent, the model and the skills of a step before approving. The CLI equivalent is `archsh review FEATURE_ID` followed by `archsh approve FEATURE_ID` in a local terminal. Keep machine-generated results under review. Scope, path and revision checks are local. Agents receive scoped text files and return structured edits. Semantic checks reported by agents need independent verification. This release does not run arbitrary test commands or edit binary files.
+A proposal alone cannot start workers. Review the architecture, the board and the plan. Press **Enter** to answer an open question of the architect. Check the request and press **Y** to ask for a changed plan. Inspect the proposal and save with **Enter** before approving. Set the agent, the model and the skills of a step before approving. The CLI equivalent is `archsh review FEATURE_ID` followed by `archsh approve FEATURE_ID` in a local terminal. Keep machine-generated results under review. Scope, path and revision checks are local. Agents receive scoped text files and return structured edits. Semantic checks reported by agents need independent verification. This release does not run arbitrary test commands or edit binary files.
 
 The runner uses a private Git store and independent worktrees. It never pushes or merges into the parent. Inspect the final changes before using them.
 
@@ -189,7 +194,7 @@ git apply --check /tmp/archsh-review.patch
 
 ## Know the limits
 
-- The map is the architect's proposal for one change. It is not derived from your code, and it draws only parts that a step works on.
+- The architecture is the architect's proposal for one change. It is not derived from your code. A plan that an earlier version saved has no states, and its boxes show the steps only. An earlier version cannot read a plan that this version saves.
 - Agents edit whole text files of up to 32 KiB. The app does not run builds or tests, and it does not edit binary files.
 - An agent reports its own checks. Verify them yourself before you integrate a patch.
 - Live requests use your provider quota. Each provider has its own terms and limits.
