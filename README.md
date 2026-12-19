@@ -116,9 +116,21 @@ The installer prints the next step. Then open the offline sample:
 archsh demo --question
 ```
 
-To update, paste the same line again. To remove the app, add `-s -- --uninstall` to the end of the line. Your project history stays on your Mac.
+To remove the app, add `-s -- --uninstall` to the end of the line. Your project history stays on your Mac.
 
 [Install details](docs/install.md) has the offline package, a different folder, the checks that the installer does, and a build from source.
+
+## Update
+
+Paste the install line again. It always gets the latest version:
+
+```sh
+curl -fsSL https://github.com/canartuc/architecture.sh/releases/latest/download/install.sh | sh
+```
+
+Your projects and plans stay as they are, and the new version reads them. If a check of the download fails, the version that you have stays in place.
+
+The app makes no network calls of its own, so it does not tell you about a new version. `archsh --version` shows the version that you have, and the [releases page](https://github.com/canartuc/architecture.sh/releases) shows the latest one and what it changes. To hear about each release, choose **Watch**, **Custom**, **Releases** on the GitHub page.
 
 ## Try the offline demo
 
